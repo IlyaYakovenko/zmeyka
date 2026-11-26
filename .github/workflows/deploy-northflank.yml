@@ -1,0 +1,79 @@
+name: Deploy Zmeyka on Northflank
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-northflank.yml']
+permissions: {}
+concurrency: zmeyka-northflank
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      NORTHFLANK_API_TOKEN: ${{ secrets.NORTHFLANK_API_TOKEN }}
+    steps:
+      - name: Create the Sandbox service and check its public endpoint
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          token = os.environ.get('NORTHFLANK_API_TOKEN')
+          if not token:
+              raise SystemExit('Add the NORTHFLANK_API_TOKEN Actions secret for the free Sandbox project.')
+          project = 'https://api.northflank.com/v1/projects/default'
+
+          def api(url, payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              request = Request(url, data=data, headers={
+                  'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'
+              })
+              with urlopen(request, timeout=20) as res:
+                  return json.load(res)['data']
+
+          service_url = project + '/services/zmeyka'
+          try:
+              service = api(service_url)
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              service = api(project + '/services/combined', {
+                  'name': 'zmeyka',
+                  'billing': {'deploymentPlan': 'nf-compute-10', 'buildPlan': 'nf-compute-400-16'},
+                  'deployment': {'instances': 1},
+                  'ports': [{'name': 'http', 'internalPort': 8080, 'public': True, 'protocol': 'HTTP'}],
+                  'buildSource': 'git',
+                  'vcsData': {'projectType': 'github', 'projectUrl': 'https://github.com/IlyaYakovenko/zmeyka',
+                              'projectBranch': 'main'},
+                  'buildSettings': {'dockerfile': {'buildEngine': 'buildkit', 'dockerFilePath': '/Dockerfile',
+                                                   'dockerWorkDir': '/'}},
+                  'healthChecks': [{'protocol': 'HTTP', 'type': 'readinessProbe', 'path': '/health',
+                                    'port': 8080, 'periodSeconds': 10, 'timeoutSeconds': 1}],
+              })
+
+          for attempt in range(36):
+              for port in service.get('ports', []):
+                  dns = port.get('dns')
+                  if port.get('internalPort') != 8080 or not isinstance(dns, str):
+                      continue
+                  if dns.startswith('https://'):
+                      dns = dns[8:]
+                  if not dns.endswith('.code.run'):
+                      continue
+                  url = 'https://' + dns
+                  try:
+                      with urlopen(url + '/', timeout=5) as res:
+                          if json.load(res).get('apiversion') == '1':
+                              print('Battlesnake URL: ' + url)
+                              raise SystemExit(0)
+                  except (URLError, TimeoutError, ValueError):
+                      pass
+              time.sleep(10)
+              service = api(service_url)
+          raise SystemExit('Service created or found, but its public endpoint did not respond in time.')
+          PY
