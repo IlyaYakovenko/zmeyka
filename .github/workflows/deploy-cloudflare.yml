@@ -88,6 +88,6 @@ jobs:
             https://*.workers.dev) ;;
             *) echo 'Cloudflare did not return a public workers.dev URL.'; exit 1 ;;
           esac
-          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 10 "$DEPLOYMENT_URL/health"
+          curl --fail --silent --show-error --retry 12 --retry-delay 8 --retry-max-time 100 --retry-all-errors --max-time 8 "$DEPLOYMENT_URL/health"
           printf '\nBattlesnake URL: %s\n' "$DEPLOYMENT_URL"
           node scripts/lab.mjs bench "$DEPLOYMENT_URL"
