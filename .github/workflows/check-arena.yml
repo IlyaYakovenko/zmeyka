@@ -1,0 +1,87 @@
+name: Verify Zmeyka on Arena
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-arena.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read public Arena standings
+        run: |
+          python3 - <<'PY'
+          import html
+          import re
+          from html.parser import HTMLParser
+          from urllib.error import URLError
+          from urllib.request import Request, urlopen
+
+          root = 'https://arena.battlesnake.com'
+          account = 'ilyayakovenko'
+          boards = {
+              'Duels': '77212f22-20f5-4e0c-8db6-78844318a9bc',
+              'Standard': 'd692fd01-5376-4060-8c4c-91dc2ecfe3ba',
+              'Royale': '77ce41bf-12ad-4eac-bac2-b11939fb9b18',
+              'Constrictor': '2997e28a-83a0-41e0-a203-d42108cfe450',
+          }
+
+          def get(path):
+              request = Request(root + path, headers={
+                  'User-Agent': 'Zmeyka public standing check (github.com/IlyaYakovenko/zmeyka)',
+                  'Cache-Control': 'no-cache',
+              })
+              with urlopen(request, timeout=15) as response:
+                  return response.read().decode()
+
+          class Rows(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.rows = []
+                  self.text = None
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'tr':
+                      self.text, self.links = [], []
+                  if tag == 'a' and self.text is not None:
+                      self.links.append(dict(attrs).get('href', ''))
+
+              def handle_data(self, value):
+                  if self.text is not None and value.strip():
+                      self.text.append(value.strip())
+
+              def handle_endtag(self, tag):
+                  if tag == 'tr' and self.text is not None:
+                      self.rows.append((' '.join(self.text), self.links))
+                      self.text = None
+
+          try:
+              profile = get('/users/IlyaYakovenko')
+              print('PROFILE title=' + html.unescape(re.search(r'<title>(.*?)</title>', profile, re.S).group(1)).strip())
+              for link in re.findall(r'href="(/battlesnakes/[^"#]+/profile)"', profile):
+                  print('SNAKE ' + root + link)
+          except (URLError, AttributeError) as error:
+              print('PROFILE unavailable:', error)
+
+          for name, board in boards.items():
+              found = []
+              for page in range(3):
+                  path = f'/leaderboards/{board}' + (f'?page={page}&sort=rating' if page else '')
+                  try:
+                      page_html = get(path)
+                  except URLError as error:
+                      print(name, 'page unavailable:', error)
+                      break
+                  rows = Rows()
+                  rows.feed(page_html)
+                  for row, links in rows.rows:
+                      owner = any(link.rstrip('/').lower().endswith('/users/' + account) for link in links)
+                      exact_name = re.search(r'\bzmeyka\b', row, re.I)
+                      if owner or exact_name:
+                          found.append((row, links))
+                  if not re.search(fr'[?&]page={page + 1}(?:&amp;|&|")', page_html):
+                      break
+              print(name + (': ' + str(found) if found else ': no matching public row'))
+          PY
