@@ -101,6 +101,13 @@ jobs:
                       visible = VisibleText()
                       visible.feed(page)
                       print('NOVICE MATCH:', ' | '.join(visible.parts)[:2500])
+                      for attr, value in re.findall(r'([\w:-]+)="([^"]*)"', page):
+                          if attr == 'src' and re.search(r'\.m?js(?:\?|$)', value):
+                              print('REPLAY SCRIPT:', html.unescape(value)[:240])
+                          if re.fullmatch(r'data-[\w-]*(?:frames|replay|turn|game|board)[\w-]*', attr):
+                              clean = html.unescape(value)
+                              if not any(term in clean.lower() for term in ('token=', 'authentication', 'access_token')):
+                                  print('REPLAY DATA:', attr, clean[:450])
           except URLError as error:
               print('PITON public games unavailable:', error)
 
