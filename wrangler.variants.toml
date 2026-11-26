@@ -1,0 +1,13 @@
+name = "piton"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-26"
+workers_dev = true
+
+[env.hunt.vars]
+BOT_PROFILE = "hunt"
+
+[env.control.vars]
+BOT_PROFILE = "control"
+
+[env.press.vars]
+BOT_PROFILE = "press"

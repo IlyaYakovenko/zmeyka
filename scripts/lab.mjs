@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { advance, chooseMove, moves, readState, weights } from '../src/engine.mjs';
+import { hostedSearch, profiles } from '../src/profiles.mjs';
 import { createBotServer } from '../src/server.mjs';
 
 const width = 11;
@@ -112,6 +113,25 @@ function tune() {
     promote: evaluation.wins > evaluation.losses && alternate.every(s => s.wins >= s.losses) }));
 }
 
+function tournament() {
+  const roster = Object.entries(profiles);
+  const standings = Object.fromEntries(roster.map(([id]) => [id, { wins: 0, losses: 0, draws: 0 }]));
+  for (const [index, [a, first]] of roster.entries()) {
+    for (const [b, second] of roster.slice(index + 1)) {
+      const result = series({ ...hostedSearch, w: first.weights },
+        [{ ...hostedSearch, w: second.weights }], [...seeds, ...holdout]);
+      standings[a].wins += result.wins;
+      standings[a].losses += result.losses;
+      standings[b].wins += result.losses;
+      standings[b].losses += result.wins;
+      standings[a].draws += result.draws;
+      standings[b].draws += result.draws;
+      console.log(JSON.stringify({ first: a, second: b, ...result }));
+    }
+  }
+  console.log(JSON.stringify({ standings }));
+}
+
 function benchmarkPosition(seed, rules, count, phase) {
   const request = startRequest(seed, rules, count);
   if (phase === 0) return request;
@@ -168,6 +188,7 @@ async function benchmark(url) {
 }
 
 if (mode === 'tune') tune();
+else if (mode === 'tournament') tournament();
 else if (mode === 'bench') await benchmark(process.argv[3]);
 else if (mode === 'smoke') {
   const search = {};
@@ -181,6 +202,6 @@ else if (mode === 'smoke') {
     }
   }
 } else {
-  console.error('Usage: node scripts/lab.mjs smoke|tune|bench [public-url]');
+  console.error('Usage: node scripts/lab.mjs smoke|tune|tournament|bench [public-url]');
   process.exitCode = 2;
 }

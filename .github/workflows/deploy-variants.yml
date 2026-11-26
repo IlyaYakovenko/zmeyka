@@ -1,0 +1,57 @@
+name: Deploy PITON variants
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-variants.yml']
+permissions:
+  contents: read
+concurrency: piton-variants
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm test
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [hunt, control, press]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Deploy the selected Worker
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: npm
+          wranglerVersion: '4.168.0'
+          command: deploy --config wrangler.variants.toml --env ${{ matrix.profile }}
+      - name: Verify the public profile and move latency
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.deployment-url }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          case "$WORKER_URL" in
+            "https://piton-$PROFILE."*.workers.dev) ;;
+            *) echo "Unexpected Workers URL"; exit 1 ;;
+          esac
+          curl --fail --silent --show-error --retry 12 --retry-delay 8 --retry-max-time 100 --retry-all-errors --max-time 8 "$WORKER_URL/" \
+            | jq --exit-status --arg profile "$PROFILE" '.apiversion == "1" and .version == ("1.0.0-" + $profile)'
+          printf 'Variant URL: %s\n' "$WORKER_URL"
+          node scripts/lab.mjs bench "$WORKER_URL"

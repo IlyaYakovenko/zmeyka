@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { advance, chooseMove, moves, readState } from '../src/engine.mjs';
 import { createBotServer } from '../src/server.mjs';
 import worker from '../src/worker.mjs';
+import { hostedSearch, profiles } from '../src/profiles.mjs';
 
 const point = ([x, y]) => ({ x, y });
 const snake = (id, body, health = 100) => ({ id, body: body.map(point), health });
@@ -90,4 +91,26 @@ test('Worker uses the same public API as the local bot', async () => {
   assert.ok(moves.includes((await result.json()).move));
   const metadata = await worker.fetch(new Request('https://example.com/'));
   assert.equal((await metadata.json()).apiversion, '1');
+});
+
+test('deployed profiles use distinct metadata and their configured search policy', async () => {
+  const a = snake('a', [[2, 3], [2, 2], [2, 1]]);
+  const b = snake('b', [[5, 3], [4, 3], [3, 3]]);
+  const payload = request([a, b], { food: [[3, 3], [4, 1]] });
+  const colors = new Set();
+  for (const [id, profile] of Object.entries(profiles)) {
+    const env = { BOT_PROFILE: id };
+    const details = await worker.fetch(new Request('https://example.com/'), env);
+    const { color, version } = await details.json();
+    colors.add(color);
+    assert.equal(version, id === 'piton' ? '1.0.0' : `1.0.0-${id}`);
+    const response = await worker.fetch(new Request('https://example.com/move', {
+      method: 'POST', body: JSON.stringify(payload)
+    }), env);
+    const expected = chooseMove(readState(payload), {
+      ...hostedSearch, w: profile.weights, clock: () => 0
+    });
+    assert.deepEqual(await response.json(), { move: expected });
+  }
+  assert.equal(colors.size, 4);
 });

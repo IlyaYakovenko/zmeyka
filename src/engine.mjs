@@ -161,7 +161,11 @@ function evaluate(state, context) {
       mobility + health * 0.12 - w.food * urgency * feature.foodDistance;
   });
   const opponent = values.length > 1 ? Math.max(...values.slice(1)) : 0;
-  return values[0] - opponent;
+  // Reward positions that leave an opponent with fewer exits.
+  const pressure = w.pressure
+    ? w.pressure * Math.max(0, ...features.slice(1).map(feature => 3 - feature.mobility))
+    : 0;
+  return values[0] - opponent + pressure;
 }
 
 function moveOptions(state, snake, blocked) {
@@ -275,7 +279,7 @@ export function chooseMove(state, {
     const area = d.reduce((sum, steps) => sum + Number(steps >= 0), 0);
     const nearest = food.reduce((current, cell) =>
       d[cell] >= 0 ? Math.min(current, d[cell]) : current, 20);
-    const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : 2;
+    const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : (w.fallbackFood ?? 2);
     const value = area - 500 * Number(danger) -
       field.hazards[head] * field.hazardDamage -
       nearest * foodWeight + Number(eats) * foodWeight * 2;
