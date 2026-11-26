@@ -45,7 +45,7 @@ jobs:
               service = api(project + '/services/combined', {
                   'name': 'zmeyka',
                   'billing': {'deploymentPlan': 'nf-compute-10', 'buildPlan': 'nf-compute-400-16'},
-                  'deployment': {'instances': 1},
+                  'deployment': {'instances': 1, 'docker': {'configType': 'default'}},
                   'ports': [{'name': 'http', 'internalPort': 8080, 'public': True, 'protocol': 'HTTP'}],
                   'buildSource': 'git',
                   'vcsData': {'projectType': 'github', 'projectUrl': 'https://github.com/IlyaYakovenko/zmeyka',
@@ -53,13 +53,14 @@ jobs:
                   'buildSettings': {'dockerfile': {'buildEngine': 'buildkit', 'dockerFilePath': '/Dockerfile',
                                                    'dockerWorkDir': '/'}},
                   'healthChecks': [{'protocol': 'HTTP', 'type': 'readinessProbe', 'path': '/health',
-                                    'port': 8080, 'periodSeconds': 10, 'timeoutSeconds': 1}],
+                                    'port': 8080, 'initialDelaySeconds': 5, 'periodSeconds': 10,
+                                    'timeoutSeconds': 1, 'failureThreshold': 3, 'successThreshold': 1}],
               })
 
           for attempt in range(36):
               for port in service.get('ports', []):
                   dns = port.get('dns')
-                  if port.get('internalPort') != 8080 or not isinstance(dns, str):
+                  if port.get('internalPort') != 8080 or not port.get('public') or not isinstance(dns, str):
                       continue
                   if dns.startswith('https://'):
                       dns = dns[8:]
