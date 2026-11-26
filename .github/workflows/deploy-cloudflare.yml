@@ -30,6 +30,48 @@ jobs:
             echo 'Add the CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN Actions secrets.'
             exit 1
           fi
+      - name: Provision the workers.dev subdomain if missing
+        id: worker-host
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { appendFileSync } from 'node:fs';
+
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          if (!/^[a-f0-9]{32}$/.test(account)) throw new Error('Invalid Cloudflare account ID');
+          const endpoint = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/subdomain';
+          const headers = {
+            Authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN,
+            'Content-Type': 'application/json'
+          };
+          const lookup = await fetch(endpoint, { headers, signal: AbortSignal.timeout(20000) });
+          const current = await lookup.json();
+          let subdomain = current.result?.subdomain;
+          const missing = lookup.status === 404 && current.errors?.some(error => error.code === 10007);
+          if (missing) {
+            const suffix = createHash('sha256').update(account).digest('hex').slice(0, 12);
+            const response = await fetch(endpoint, {
+              method: 'PUT', headers, body: JSON.stringify({ subdomain: 'zmeyka-' + suffix }),
+              signal: AbortSignal.timeout(20000)
+            });
+            const created = await response.json();
+            if (!response.ok || !created.success) {
+              throw new Error('Subdomain registration failed: HTTP ' + response.status +
+                ' (' + (created.errors ?? []).map(error => error.code).join(', ') + ')');
+            }
+            subdomain = created.result?.subdomain;
+          } else if (!lookup.ok || !current.success) {
+            throw new Error('Subdomain lookup failed: HTTP ' + lookup.status +
+              ' (' + (current.errors ?? []).map(error => error.code).join(', ') + ')');
+          }
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(subdomain ?? '')) {
+            throw new Error('Cloudflare did not return a valid workers.dev subdomain');
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, 'url=https://zmeyka.' + subdomain + '.workers.dev\n');
+          JS
       - name: Deploy the Worker
         id: deploy
         uses: cloudflare/wrangler-action@v4
@@ -40,7 +82,7 @@ jobs:
           command: deploy
       - name: Verify public Battlesnake API and response times
         env:
-          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+          DEPLOYMENT_URL: ${{ steps.worker-host.outputs.url }}
         run: |
           case "$DEPLOYMENT_URL" in
             https://*.workers.dev) ;;
