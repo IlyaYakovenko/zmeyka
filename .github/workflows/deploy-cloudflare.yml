@@ -1,0 +1,51 @@
+name: Deploy Zmeyka on Cloudflare
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-cloudflare.yml'
+permissions:
+  contents: read
+concurrency: zmeyka-cloudflare
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Run tests
+        run: npm test
+      - name: Check Cloudflare authorization
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo 'Add the CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN Actions secrets.'
+            exit 1
+          fi
+      - name: Deploy the Worker
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: npm
+          command: deploy
+      - name: Verify public Battlesnake API and response times
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          case "$DEPLOYMENT_URL" in
+            https://*.workers.dev) ;;
+            *) echo 'Cloudflare did not return a public workers.dev URL.'; exit 1 ;;
+          esac
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 10 "$DEPLOYMENT_URL/health"
+          printf '\nBattlesnake URL: %s\n' "$DEPLOYMENT_URL"
+          node scripts/lab.mjs bench "$DEPLOYMENT_URL"
