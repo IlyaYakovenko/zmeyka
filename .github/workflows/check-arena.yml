@@ -65,6 +65,45 @@ jobs:
           except (URLError, AttributeError) as error:
               print('PROFILE unavailable:', error)
 
+          class VisibleText(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.parts = []
+                  self.hidden = False
+
+              def handle_starttag(self, tag, attrs):
+                  if tag in ('script', 'style'):
+                      self.hidden = True
+
+              def handle_endtag(self, tag):
+                  if tag in ('script', 'style'):
+                      self.hidden = False
+
+              def handle_data(self, value):
+                  value = ' '.join(value.split())
+                  if value and not self.hidden:
+                      self.parts.append(value)
+
+          try:
+              snake_page = get('/battlesnakes/935ffe0b-491d-4af2-8292-04ce3f00fd73/profile')
+              games = list(dict.fromkeys(re.findall(r"/games/[0-9a-f-]{36}", snake_page, re.I)))
+              print('PUBLIC GAME LINKS:', len(games))
+              for link in games[:10]:
+                  try:
+                      page = get(link)
+                  except URLError as error:
+                      print('GAME unavailable:', root + link, error)
+                      continue
+                  match = re.search(r'<title>(.*?)</title>', page, re.S)
+                  title = html.unescape(' '.join(match.group(1).split())) if match else ''
+                  print('GAME', root + link, title)
+                  if re.search(r'\bnovice\b', title, re.I) and re.search(r'\bPITON\b', title, re.I):
+                      visible = VisibleText()
+                      visible.feed(page)
+                      print('NOVICE MATCH:', ' | '.join(visible.parts)[:2500])
+          except URLError as error:
+              print('PITON public games unavailable:', error)
+
           for name, board in boards.items():
               found = []
               for page in range(3):
