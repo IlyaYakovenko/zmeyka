@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { advance, chooseMove, moves, readState } from '../src/engine.mjs';
+import { createBotServer } from '../src/server.mjs';
+import worker from '../src/worker.mjs';
+
+const point = ([x, y]) => ({ x, y });
+const snake = (id, body, health = 100) => ({ id, body: body.map(point), health });
+function request(snakes, { food = [], hazards = [], name = 'standard', map = '', timeout = 500 } = {}) {
+  return {
+    game: { timeout, map, ruleset: { name, settings: { hazardDamagePerTurn: 14 } } },
+    turn: 1,
+    you: snakes[0],
+    board: { width: 7, height: 7, snakes, food: food.map(point), hazards: hazards.map(point) }
+  };
+}
+
+test('a vacated tail is passable; a doubled tail remains occupied', () => {
+  const a = snake('a', [[2, 3], [2, 2], [2, 1]]);
+  const b = snake('b', [[5, 3], [4, 3], [3, 3]]);
+  const doubled = snake('b', [[5, 3], [4, 3], [3, 3], [3, 3]]);
+  assert.equal(advance(readState(request([a, b])), [1, 1]).snakes.length, 2);
+  assert.deepEqual(advance(readState(request([a, doubled])), [1, 1]).snakes.map(s => s.id), ['b']);
+});
+
+test('equal heads draw, and food restores health before collisions', () => {
+  const a = snake('a', [[2, 3], [2, 2], [2, 1]], 1);
+  const b = snake('b', [[4, 3], [4, 2], [4, 1]]);
+  const food = [[3, 3]];
+  assert.equal(advance(readState(request([a, b], { food })), [1, 3]).snakes.length, 0);
+  const result = advance(readState(request([a, b], { food, hazards: food })), [1, 1]);
+  assert.equal(result.snakes[0].health, 100);
+  assert.equal(result.snakes[0].body.length, 4);
+  assert.equal(result.food.length, 0);
+});
+
+test('search takes an immediate forced win', () => {
+  const a = snake('a', [[1, 1], [1, 0], [2, 0], [3, 0]]);
+  const b = snake('b', [[0, 0], [1, 0], [1, 0]]);
+  const state = readState(request([a, b]));
+  assert.equal(chooseMove(state, { clock: () => 0 }), 'left');
+});
+
+test('constrictor grows after collisions and keeps health at 100', () => {
+  const a = snake('a', [[2, 2], [2, 1], [2, 1]]);
+  const constrictor = readState(request([a], { name: 'constrictor' }));
+  const first = advance(constrictor, [0]);
+  assert.equal(first.snakes[0].health, 100);
+  assert.equal(first.snakes[0].body.length, 4);
+  const second = advance(first, [0]);
+  assert.equal(second.snakes[0].body.length, 5);
+  assert.equal(second.snakes[0].body.at(-1), second.snakes[0].body.at(-2));
+});
+
+test('zero search budget returns a safe move and honors a lethal hazard', () => {
+  const a = snake('a', [[0, 0], [0, 0], [0, 0]], 3);
+  const state = readState(request([a], { name: 'royale', hazards: [[0, 1]] }));
+  assert.equal(chooseMove(state, { maxNodes: 0 }), 'right');
+});
+
+test('runs all four API endpoints and handles concurrent move requests', async t => {
+  const a = snake('a', [[2, 3], [2, 2], [2, 1]]);
+  const b = snake('b', [[5, 3], [4, 3], [3, 3]]);
+  const server = createBotServer({ profile: 'sandbox' }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await (await fetch(base)).json()).apiversion, '1');
+  const post = (path, payload) => fetch(base + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload)
+  });
+  for (const endpoint of ['/start', '/end']) {
+    assert.equal((await post(endpoint, request([a, b]))).status, 200);
+  }
+  await Promise.all(['standard', 'standard', 'royale', 'constrictor'].map(async name => {
+    const response = await post('/move', request([a, b], { name }));
+    assert.equal(response.status, 200);
+    assert.ok(moves.includes((await response.json()).move));
+  }));
+});
+
+test('Worker uses the same public API as the local bot', async () => {
+  const a = snake('a', [[0, 0], [0, 0], [0, 0]]);
+  const payload = request([a], { name: 'royale', hazards: [[0, 1]] });
+  const result = await worker.fetch(new Request('https://example.com/move', {
+    method: 'POST', body: JSON.stringify(payload)
+  }));
+  assert.equal(result.status, 200);
+  assert.ok(moves.includes((await result.json()).move));
+  const metadata = await worker.fetch(new Request('https://example.com/'));
+  assert.equal((await metadata.json()).apiversion, '1');
+});

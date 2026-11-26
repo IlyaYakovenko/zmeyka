@@ -1,0 +1,186 @@
+import { once } from 'node:events';
+import { advance, chooseMove, moves, readState, weights } from '../src/engine.mjs';
+import { createBotServer } from '../src/server.mjs';
+
+const width = 11;
+const turns = 250;
+const seeds = [101, 207, 331, 409];
+const holdout = [541, 613, 727, 839, 919, 1049, 1151, 1277];
+const mode = process.argv[2];
+
+function rng(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}
+
+function startRequest(seed, rules = 'standard', count = 2) {
+  const random = rng(seed);
+  const corners = [[1, 1], [9, 9], [1, 9], [9, 1]];
+  const shift = Math.floor(random() * corners.length);
+  const snakes = Array.from({ length: count }, (_, i) => {
+    const [x, y] = corners[(i + shift) % corners.length];
+    return { id: String(i), health: 100, body: Array.from({ length: 3 }, () => ({ x, y })) };
+  });
+  const food = rules === 'constrictor' ? [] : [{ x: 5, y: 5 }, ...snakes.map(snake => {
+    const { x, y } = snake.body[0];
+    return { x: x === 1 ? 2 : 8, y: y === 1 ? 2 : 8 };
+  })];
+  if (food.length && random() < 0.5) {
+    food[0] = { x: 4 + Math.floor(random() * 3), y: 4 + Math.floor(random() * 3) };
+  }
+  return {
+    game: { ruleset: { name: rules, settings: { hazardDamagePerTurn: 14 } }, timeout: 500 },
+    board: { width, height: width, snakes, food, hazards: [] },
+    turn: 0, you: snakes[0]
+  };
+}
+
+function updateMap(state, random, rules, turn) {
+  if (rules === 'constrictor') return;
+  if (rules === 'royale' && turn % 25 === 0) {
+    const margin = Math.min(4, Math.floor(turn / 50));
+    for (let i = 0; i < state.field.size; i++) {
+      const x = i % width;
+      const y = Math.floor(i / width);
+      if (Math.min(x, y, width - 1 - x, width - 1 - y) < margin) state.field.hazards[i] = 1;
+    }
+  }
+  if (!state.food.length || random() < 0.15) {
+    const available = Array.from({ length: state.field.size }, (_, i) => i).filter(cell =>
+      !state.field.hazards[cell] && !state.food.includes(cell) &&
+      !state.snakes.some(snake => snake.body.includes(cell)));
+    if (available.length) state.food.push(available[Math.floor(random() * available.length)]);
+  }
+}
+
+function game(seed, policies, rules) {
+  const random = rng(seed ^ 0x83e1);
+  let state = readState(startRequest(seed, rules, policies.length));
+  for (let turn = 1; turn <= turns; turn++) {
+    const directions = state.snakes.map((snake, i) => {
+      const ordered = [snake, ...state.snakes.filter((_, index) => index !== i)];
+      return moves.indexOf(chooseMove({ ...state, snakes: ordered }, {
+        maxNodes: 160, maxDepth: 4, clock: () => 0, ...policies[Number(snake.id)]
+      }));
+    });
+    state = advance(state, directions);
+    if (state.snakes.length <= 1) return state.snakes[0]?.id;
+    updateMap(state, random, rules, turn);
+  }
+}
+
+function series(candidate, opponents, seedList, rules = 'standard') {
+  const result = { wins: 0, losses: 0, draws: 0 };
+  for (const opponent of opponents) {
+    for (const seed of seedList) {
+      for (const seat of [0, 1]) {
+        const winner = game(seed, seat === 0 ? [candidate, opponent] : [opponent, candidate], rules);
+        if (winner === undefined) result.draws++;
+        else if (winner === String(seat)) result.wins++;
+        else result.losses++;
+      }
+    }
+  }
+  return result;
+}
+
+function tune() {
+  const opponents = [{ policy: 'space' }, { policy: 'food' }, { w: weights, maxNodes: 100 }];
+  const score = result => result.wins - result.losses;
+  let best = { ...weights };
+  let record = series({ w: best }, opponents, seeds);
+  console.log(JSON.stringify({ train: 'initial', weights: best, ...record }));
+  for (const parameter of Object.keys(weights)) {
+    const before = best;
+    for (const factor of [0.8, 1.2]) {
+      const candidate = { ...before, [parameter]: Number((before[parameter] * factor).toFixed(4)) };
+      const recordCandidate = series({ w: candidate }, opponents, seeds);
+      console.log(JSON.stringify({ parameter, weights: candidate, ...recordCandidate }));
+      if (score(recordCandidate) > score(record)) {
+        best = candidate;
+        record = recordCandidate;
+      }
+    }
+  }
+  const evaluation = series({ w: best }, [{ w: weights }], holdout);
+  const alternate = ['royale', 'constrictor'].map(rules => ({
+    rules, ...series({ w: best }, [{ w: weights }], holdout.slice(0, 4), rules)
+  }));
+  console.log(JSON.stringify({ holdout: evaluation, alternate, candidate: best,
+    promote: evaluation.wins > evaluation.losses && alternate.every(s => s.wins >= s.losses) }));
+}
+
+function benchmarkPosition(seed, rules, count, phase) {
+  const request = startRequest(seed, rules, count);
+  if (phase === 0) return request;
+  const extent = phase === 1 ? 5 : 11;
+  for (const snake of request.board.snakes) {
+    const { x, y } = snake.body[0];
+    const dx = x === 1 ? 1 : -1;
+    const dy = y === 1 ? 1 : -1;
+    const path = [
+      [0, 0], [1, 0], [2, 0], [3, 0], [3, -1], [2, -1],
+      [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1]
+    ];
+    snake.body = path.slice(0, extent).map(([a, b]) => ({ x: x + a * dx, y: y + b * dy }));
+    if (rules === 'constrictor') snake.body.push(snake.body.at(-1));
+    snake.health = rules === 'constrictor' ? 100 : phase === 1 ? 64 : 18;
+  }
+  if (rules === 'royale' && phase === 2) {
+    for (let i = 0; i < width; i++) {
+      request.board.hazards.push({ x: i, y: 0 }, { x: i, y: width - 1 });
+    }
+  }
+  request.turn = phase === 1 ? 25 : 120;
+  return request;
+}
+
+async function benchmark(url) {
+  const profile = process.env.SEARCH_PROFILE ?? 'local';
+  const server = url ? null : createBotServer({ profile }).listen(0, '127.0.0.1');
+  if (server) await once(server, 'listening');
+  const target = (url ?? `http://127.0.0.1:${server.address().port}`).replace(/\/$/, '');
+  const samples = [];
+  try {
+    for (let batch = 0; batch < (url ? 40 : 100); batch++) {
+      await Promise.all(['standard', 'standard', 'royale', 'constrictor'].map(async (rules, i) => {
+        const request = benchmarkPosition(batch + 15, rules, i === 0 ? 2 : 4, batch % 3);
+        const start = performance.now();
+        const response = await fetch(target + '/move', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(request), signal: AbortSignal.timeout(2000)
+        });
+        const result = await response.json();
+        samples.push(performance.now() - start);
+        if (!response.ok || !moves.includes(result.move)) throw new Error('Invalid move response');
+      }));
+    }
+  } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
+  }
+  samples.sort((a, b) => a - b);
+  const percentile = p => samples[Math.ceil(p * samples.length) - 1].toFixed(1);
+  console.log(JSON.stringify({ target: url ? 'remote' : profile, samples: samples.length, p50: percentile(0.5),
+    p99: percentile(0.99), max: percentile(1) }));
+  if (samples.at(-1) >= 500 || samples[Math.ceil(0.99 * samples.length) - 1] >= 300) process.exitCode = 1;
+}
+
+if (mode === 'tune') tune();
+else if (mode === 'bench') await benchmark(process.argv[3]);
+else if (mode === 'smoke') {
+  const search = {};
+  const food = { policy: 'food' };
+  const space = { policy: 'space' };
+  for (const rules of ['standard', 'royale', 'constrictor']) {
+    for (const count of rules === 'standard' ? [2, 4] : [4]) {
+      const policies = [search, food, space, food].slice(0, count);
+      const winners = seeds.map(seed => game(seed, policies, rules) ?? 'draw');
+      console.log(JSON.stringify({ rules, count, winners }));
+    }
+  }
+} else {
+  console.error('Usage: node scripts/lab.mjs smoke|tune|bench [public-url]');
+  process.exitCode = 2;
+}

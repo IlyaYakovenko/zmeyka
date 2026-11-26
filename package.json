@@ -1,0 +1,12 @@
+{
+  "name": "zmeyka",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test --test-isolation=none",
+    "lab": "node scripts/lab.mjs"
+  }
+}

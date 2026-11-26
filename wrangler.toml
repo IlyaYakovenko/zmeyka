@@ -1,0 +1,8 @@
+name = "zmeyka"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-26"
+workers_dev = true
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
