@@ -72,22 +72,39 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_OUTPUT, 'url=https://zmeyka.' + subdomain + '.workers.dev\n');
           JS
-      - name: Deploy the Worker
-        id: deploy
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          packageManager: npm
-          command: deploy
-      - name: Verify public Battlesnake API and response times
+      - name: Upload a testable Worker version
+        id: candidate
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/zmeyka-version.jsonl"
+          npx --yes wrangler@4.168.0 versions upload --preview-alias duel-validation
+          version=$(jq -ers '[.[] | select(.type == "version-upload")] | last | .version_id' "$WRANGLER_OUTPUT_FILE_PATH")
+          url=$(jq -ers '[.[] | select(.type == "version-upload")] | last | (.preview_alias_url // .preview_url)' "$WRANGLER_OUTPUT_FILE_PATH")
+          [[ "$version" =~ ^[0-9a-f-]{36}$ ]]
+          [[ "$url" =~ ^https://[a-z0-9.-]+\.workers\.dev/?$ ]]
+          printf 'id=%s\nurl=%s\n' "$version" "$url" >> "$GITHUB_OUTPUT"
+      - name: Verify the candidate on representative boards
+        shell: bash
+        env:
+          CANDIDATE_URL: ${{ steps.candidate.outputs.url }}
+        run: |
+          url="${CANDIDATE_URL%/}"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --max-time 8 "$url/" | jq -e '.version == "1.1.0"'
+          node scripts/lab.mjs bench-duels "$url"
+          node scripts/lab.mjs bench "$url"
+      - name: Promote the tested Worker version
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VERSION_ID: ${{ steps.candidate.outputs.id }}
+        run: npx --yes wrangler@4.168.0 versions deploy "$VERSION_ID@100%" --yes
+      - name: Verify the production API
+        shell: bash
         env:
           DEPLOYMENT_URL: ${{ steps.worker-host.outputs.url }}
         run: |
-          case "$DEPLOYMENT_URL" in
-            https://*.workers.dev) ;;
-            *) echo 'Cloudflare did not return a public workers.dev URL.'; exit 1 ;;
-          esac
-          curl --fail --silent --show-error --retry 12 --retry-delay 8 --retry-max-time 100 --retry-all-errors --max-time 8 "$DEPLOYMENT_URL/health"
-          printf '\nBattlesnake URL: %s\n' "$DEPLOYMENT_URL"
-          node scripts/lab.mjs bench "$DEPLOYMENT_URL"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --max-time 8 "$DEPLOYMENT_URL/" | jq -e '.version == "1.1.0"'
+          printf 'Battlesnake URL: %s\n' "$DEPLOYMENT_URL"
+          node scripts/lab.mjs bench-duels "$DEPLOYMENT_URL"

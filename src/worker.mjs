@@ -1,5 +1,5 @@
 import { metadata, move } from './api.mjs';
-import { hostedSearch, profiles } from './profiles.mjs';
+import { duelSearch, hostedSearch, profiles } from './profiles.mjs';
 
 export default {
   async fetch(request, env = {}) {
@@ -10,7 +10,7 @@ export default {
     if (request.method === 'GET' && path === '/') {
       return Response.json(profile.color
         ? { ...metadata, color: profile.color, version: `${metadata.version}-${profileId}` }
-        : metadata);
+        : { ...metadata, version: '1.1.0' });
     }
     if (request.method === 'GET' && path === '/health') return Response.json({ status: 'ok' });
     if (request.method !== 'POST' || !['/start', '/move', '/end'].includes(path)) {
@@ -18,7 +18,10 @@ export default {
     }
     if (path !== '/move') return Response.json({});
     try {
-      return Response.json(move(await request.json(), { ...hostedSearch, w: profile.weights }));
+      const payload = await request.json();
+      const duel = profileId === 'piton' && payload.board.snakes.length === 2 &&
+        payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
+      return Response.json(move(payload, { ...(duel ? duelSearch : hostedSearch), w: profile.weights }));
     } catch {
       return Response.json({ error: 'Invalid game request' }, { status: 400 });
     }

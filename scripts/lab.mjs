@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { advance, chooseMove, moves, readState, weights } from '../src/engine.mjs';
-import { hostedSearch, profiles } from '../src/profiles.mjs';
+import { duelSearch, hostedSearch, profiles } from '../src/profiles.mjs';
 import { createBotServer } from '../src/server.mjs';
 
 const width = 11;
@@ -56,10 +56,10 @@ function updateMap(state, random, rules, turn) {
   }
 }
 
-function game(seed, policies, rules) {
+function game(seed, policies, rules, turnLimit = turns) {
   const random = rng(seed ^ 0x83e1);
   let state = readState(startRequest(seed, rules, policies.length));
-  for (let turn = 1; turn <= turns; turn++) {
+  for (let turn = 1; turn <= turnLimit; turn++) {
     const directions = state.snakes.map((snake, i) => {
       const ordered = [snake, ...state.snakes.filter((_, index) => index !== i)];
       return moves.indexOf(chooseMove({ ...state, snakes: ordered }, {
@@ -72,12 +72,12 @@ function game(seed, policies, rules) {
   }
 }
 
-function series(candidate, opponents, seedList, rules = 'standard') {
+function series(candidate, opponents, seedList, rules = 'standard', turnLimit = turns) {
   const result = { wins: 0, losses: 0, draws: 0 };
   for (const opponent of opponents) {
     for (const seed of seedList) {
       for (const seat of [0, 1]) {
-        const winner = game(seed, seat === 0 ? [candidate, opponent] : [opponent, candidate], rules);
+        const winner = game(seed, seat === 0 ? [candidate, opponent] : [opponent, candidate], rules, turnLimit);
         if (winner === undefined) result.draws++;
         else if (winner === String(seat)) result.wins++;
         else result.losses++;
@@ -132,6 +132,27 @@ function tournament() {
   console.log(JSON.stringify({ standings }));
 }
 
+function compareDuelSearch() {
+  const baseline = { ...hostedSearch, w: weights };
+  const replacements = [
+    ['deep', { ...duelSearch, w: weights }],
+    ['deep-press', { ...duelSearch, w: profiles.press.weights }]
+  ];
+  const opponents = [
+    ['piton', baseline],
+    ...Object.entries(profiles).filter(([id]) => id !== 'piton')
+      .map(([id, profile]) => [id, { ...hostedSearch, w: profile.weights }])
+  ];
+  const matchSeeds = [...seeds, ...holdout];
+  for (const [name, opponent] of opponents) {
+    for (const [candidate, policy] of [['baseline', baseline], ...replacements]) {
+      if (name === 'piton' && candidate === 'baseline') continue;
+      const result = series(policy, [opponent], matchSeeds, 'standard', 450);
+      console.log(JSON.stringify({ candidate, opponent: name, ...result }));
+    }
+  }
+}
+
 function benchmarkPosition(seed, rules, count, phase) {
   const request = startRequest(seed, rules, count);
   if (phase === 0) return request;
@@ -157,7 +178,7 @@ function benchmarkPosition(seed, rules, count, phase) {
   return request;
 }
 
-async function benchmark(url) {
+async function benchmark(url, duelsOnly = false) {
   const profile = process.env.SEARCH_PROFILE ?? 'local';
   const server = url ? null : createBotServer({ profile }).listen(0, '127.0.0.1');
   if (server) await once(server, 'listening');
@@ -165,16 +186,21 @@ async function benchmark(url) {
   const samples = [];
   try {
     for (let batch = 0; batch < (url ? 40 : 100); batch++) {
-      await Promise.all(['standard', 'standard', 'royale', 'constrictor'].map(async (rules, i) => {
-        const request = benchmarkPosition(batch + 15, rules, i === 0 ? 2 : 4, batch % 3);
+      const modes = duelsOnly ? Array(4).fill('standard') : ['standard', 'standard', 'royale', 'constrictor'];
+      await Promise.all(modes.map(async (rules, i) => {
+        const seed = duelsOnly ? (batch + 15) * 997 + i * 89 : batch + 15;
+        const request = benchmarkPosition(seed, rules, duelsOnly || i === 0 ? 2 : 4, batch % 3);
         const start = performance.now();
         const response = await fetch(target + '/move', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify(request), signal: AbortSignal.timeout(2000)
         });
+        if (!response.ok) {
+          throw new Error(`Move failed with HTTP ${response.status} in ${rules}, turn ${request.turn}`);
+        }
         const result = await response.json();
         samples.push(performance.now() - start);
-        if (!response.ok || !moves.includes(result.move)) throw new Error('Invalid move response');
+        if (!moves.includes(result.move)) throw new Error('Invalid move response');
       }));
     }
   } finally {
@@ -182,14 +208,16 @@ async function benchmark(url) {
   }
   samples.sort((a, b) => a - b);
   const percentile = p => samples[Math.ceil(p * samples.length) - 1].toFixed(1);
-  console.log(JSON.stringify({ target: url ? 'remote' : profile, samples: samples.length, p50: percentile(0.5),
+  console.log(JSON.stringify({ target: url ? 'remote' : profile, duelsOnly, samples: samples.length, p50: percentile(0.5),
     p99: percentile(0.99), max: percentile(1) }));
   if (samples.at(-1) >= 500 || samples[Math.ceil(0.99 * samples.length) - 1] >= 300) process.exitCode = 1;
 }
 
 if (mode === 'tune') tune();
 else if (mode === 'tournament') tournament();
+else if (mode === 'duel-search') compareDuelSearch();
 else if (mode === 'bench') await benchmark(process.argv[3]);
+else if (mode === 'bench-duels') await benchmark(process.argv[3], true);
 else if (mode === 'smoke') {
   const search = {};
   const food = { policy: 'food' };
@@ -202,6 +230,6 @@ else if (mode === 'smoke') {
     }
   }
 } else {
-  console.error('Usage: node scripts/lab.mjs smoke|tune|tournament|bench [public-url]');
+  console.error('Usage: node scripts/lab.mjs smoke|tune|tournament|duel-search|bench|bench-duels [public-url]');
   process.exitCode = 2;
 }

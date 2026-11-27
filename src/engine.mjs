@@ -144,8 +144,10 @@ function evaluate(state, context) {
     if (owner >= 0 && !tied) {
       const feature = features[owner];
       feature.territory += field.hazards[cell] ? 0.25 : 1;
-      if ((cell % field.width + Math.floor(cell / field.width)) % 2) feature.odd++;
-      else feature.even++;
+      if (field.constrictor && !field.wrapped) {
+        if ((cell % field.width + Math.floor(cell / field.width)) % 2) feature.odd++;
+        else feature.even++;
+      }
     }
   }
   const values = features.map((feature, i) => {
@@ -210,8 +212,8 @@ function legalMoves(state) {
   return state.snakes.map(snake => moveOptions(state, snake, open));
 }
 
-function search(state, depth, context, previousMove) {
-  const { id, deadline, clock, maxNodes } = context;
+function search(state, depth, context, previousMove, minimum = -Infinity) {
+  const { id, deadline, clock, maxNodes, prune } = context;
   const options = legalMoves(state);
   const candidates = options[0].length ? options[0].slice() : [0, 1, 2, 3];
   if (candidates.includes(previousMove)) {
@@ -220,6 +222,7 @@ function search(state, depth, context, previousMove) {
   }
   let best = { move: candidates[0], score: -Infinity, average: -Infinity };
   for (const move of candidates) {
+    const threshold = Math.max(minimum, best.score);
     let score = Infinity;
     let sum = 0;
     let count = 0;
@@ -232,14 +235,14 @@ function search(state, depth, context, previousMove) {
       else if (next.snakes.length === 1 && state.snakes.length > 1) value = win + depth;
       else if (depth === 1) value = evaluate(next, context);
       else {
-        const deeper = search(next, depth - 1, context);
+        const deeper = search(next, depth - 1, context, undefined, prune ? threshold : -Infinity);
         if (!deeper) return null;
         value = deeper.score;
       }
       score = Math.min(score, value);
       sum += value;
       count++;
-      if (score < best.score) break;
+      if (score < threshold) break;
     }
     const average = sum / count;
     if (score > best.score || (score === best.score && average > best.average)) {
@@ -251,7 +254,7 @@ function search(state, depth, context, previousMove) {
 
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
-  w = weights, policy = 'search', onSearch
+  w = weights, policy = 'search', prune = false, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
@@ -261,10 +264,11 @@ export function chooseMove(state, {
   const blocked = occupancy(state, !field.constrictor);
   const id = snakes[0].id;
   const context = {
-    clock, maxNodes, w, nodes: 0, deadline: start + milliseconds, id,
+    clock, maxNodes, w, prune, nodes: 0, deadline: start + milliseconds, id,
     queue: new Int16Array(field.size),
     distances: snakes.map(() => new Int16Array(field.size))
   };
+  const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : (w.fallbackFood ?? 2);
   let best = candidates[0];
   let bestValue = -Infinity;
   for (const dir of candidates) {
@@ -279,7 +283,6 @@ export function chooseMove(state, {
     const area = d.reduce((sum, steps) => sum + Number(steps >= 0), 0);
     const nearest = food.reduce((current, cell) =>
       d[cell] >= 0 ? Math.min(current, d[cell]) : current, 20);
-    const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : (w.fallbackFood ?? 2);
     const value = area - 500 * Number(danger) -
       field.hazards[head] * field.hazardDamage -
       nearest * foodWeight + Number(eats) * foodWeight * 2;

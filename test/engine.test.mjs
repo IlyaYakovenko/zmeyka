@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { advance, chooseMove, moves, readState } from '../src/engine.mjs';
 import { createBotServer } from '../src/server.mjs';
 import worker from '../src/worker.mjs';
-import { hostedSearch, profiles } from '../src/profiles.mjs';
+import { duelSearch, hostedSearch, profiles } from '../src/profiles.mjs';
 
 const point = ([x, y]) => ({ x, y });
 const snake = (id, body, health = 100) => ({ id, body: body.map(point), health });
@@ -103,12 +103,12 @@ test('deployed profiles use distinct metadata and their configured search policy
     const details = await worker.fetch(new Request('https://example.com/'), env);
     const { color, version } = await details.json();
     colors.add(color);
-    assert.equal(version, id === 'piton' ? '1.0.0' : `1.0.0-${id}`);
+    assert.equal(version, id === 'piton' ? '1.1.0' : `1.0.0-${id}`);
     const response = await worker.fetch(new Request('https://example.com/move', {
       method: 'POST', body: JSON.stringify(payload)
     }), env);
     const expected = chooseMove(readState(payload), {
-      ...hostedSearch, w: profile.weights, clock: () => 0
+      ...(id === 'piton' ? duelSearch : hostedSearch), w: profile.weights, clock: () => 0
     });
     assert.deepEqual(await response.json(), { move: expected });
   }

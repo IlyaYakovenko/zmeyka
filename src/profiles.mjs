@@ -17,3 +17,4 @@ export const profiles = {
 };
 
 export const hostedSearch = { maxNodes: 96, maxDepth: 3 };
+export const duelSearch = { maxNodes: 192, maxDepth: 5, prune: true };
