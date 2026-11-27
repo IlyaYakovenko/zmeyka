@@ -101,16 +101,15 @@ jobs:
                       visible = VisibleText()
                       visible.feed(page)
                       print('NOVICE MATCH:', ' | '.join(visible.parts)[:2500])
-                      for attr, value in re.findall(r'([\w:-]+)="([^"]*)"', page):
-                          if attr == 'src' and re.search(r'\.m?js(?:\?|$)', value):
-                              print('REPLAY SCRIPT:', html.unescape(value)[:240])
-                          if re.fullmatch(r'data-[\w-]*(?:frames|replay|turn|game|board)[\w-]*', attr):
-                              clean = html.unescape(value)
-                              if not any(term in clean.lower() for term in ('token=', 'authentication', 'access_token')):
-                                  print('REPLAY DATA:', attr, clean[:450])
+                      asset = re.search(r'src="(/assets/turn-json\.[a-z0-9]+\.js)"', page)
+                      if asset:
+                          source = get(asset.group(1))
+                          for call in list(re.finditer(r'fetch\(|/api/|/turns?/', source))[:8]:
+                              print('REPLAY API:', source[max(0, call.start()-80):call.start()+220])
           except URLError as error:
               print('PITON public games unavailable:', error)
 
+          duel_entries = {}
           for name, board in boards.items():
               found = []
               for page in range(3):
@@ -127,7 +126,31 @@ jobs:
                       exact_name = re.search(r'\bzmeyka\b', row, re.I)
                       if owner or exact_name:
                           found.append((row, links))
-                  if not re.search(fr'[?&]page={page + 1}(?:&amp;|&|")', page_html):
-                      break
+                          if name == 'Duels':
+                              duel_entries.update({link: row for link in links if '/entries/' in link})
+                      reference = re.search(r'\b(novice|apprentice|journeyman|expert) by alexander\b', row, re.I)
+                      if name == 'Duels' and reference:
+                          print('DUELS BASELINE:', row)
               print(name + (': ' + str(found) if found else ': no matching public row'))
+
+          for link, summary in duel_entries.items():
+              try:
+                  entry = Rows()
+                  entry.feed(get(link))
+                  games = [row for row, links in entry.rows if any('/games/' in url for url in links)]
+                  print('DUELS ENTRY:', root + link, summary)
+                  for row in games[:12]:
+                      print('DUELS HISTORY:', row)
+              except URLError as error:
+                  print('DUELS HISTORY unavailable:', error)
+
+          for page in range(2):
+              try:
+                  ranking = Rows()
+                  ranking.feed(get('/rankings' + (f'?page={page}' if page else '')))
+                  for row, links in ranking.rows:
+                      if any(link.rstrip('/').lower().endswith('/users/' + account) for link in links):
+                          print('GLOBAL RANK:', row)
+              except URLError as error:
+                  print('GLOBAL RANK unavailable:', error)
           PY
