@@ -137,10 +137,24 @@ jobs:
               try:
                   entry = Rows()
                   entry.feed(get(link))
-                  games = [row for row, links in entry.rows if any('/games/' in url for url in links)]
+                  games = [(row, next(url for url in links if '/games/' in url))
+                           for row, links in entry.rows if any('/games/' in url for url in links)]
                   print('DUELS ENTRY:', root + link, summary)
-                  for row in games[:12]:
-                      print('DUELS HISTORY:', row)
+                  for row, replay in games[:12]:
+                      print('DUELS HISTORY:', row, root + replay)
+                  if '/entries/f1d9a866' in link:
+                      losses = [(row, replay) for row, replay in games if '2nd' in row][:3]
+                      for row, replay in losses:
+                          match_html = get(replay)
+                          visible = VisibleText()
+                          visible.feed(match_html)
+                          print('LOSS DETAILS:', root + replay, ' | '.join(visible.parts)[:1800])
+                      if losses:
+                          asset = re.search(r'src="(/assets/turn-json\.[a-z0-9]+\.js)"', get(losses[0][1]))
+                          if asset:
+                              source = get(asset.group(1))
+                              for match in list(re.finditer(r'fetch\(|/api/|/turns?/', source))[:10]:
+                                  print('TURN API:', source[max(0, match.start()-100):match.start()+170])
               except URLError as error:
                   print('DUELS HISTORY unavailable:', error)
 
