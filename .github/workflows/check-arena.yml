@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Record PITON and Novice in Duels
+      - name: Record PITON, Hunt and Novice in Duels
         run: |
           python3 -u - <<'PY'
           import html
@@ -22,6 +22,7 @@ jobs:
           rows = {}
           snakes = {
               'PITON': r'^\d+ PITON by IlyaYakovenko ',
+              'Hunt': r'^\d+ PITON Hunt by IlyaYakovenko ',
               'Novice': r'^\d+ novice by alexander ',
           }
           for page in range(5):
@@ -43,6 +44,8 @@ jobs:
               raise SystemExit('Missing Duels entries: ' + ', '.join(snakes.keys() - rows.keys()))
           above = int(rows['PITON'].split()[0]) < int(rows['Novice'].split()[0])
           print('PITON ABOVE NOVICE:', str(above).lower())
+          hunt_above = int(rows['Hunt'].split()[0]) < int(rows['Novice'].split()[0])
+          print('HUNT ABOVE NOVICE:', str(hunt_above).lower())
           PY
   worker-status:
     runs-on: ubuntu-latest
