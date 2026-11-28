@@ -109,6 +109,7 @@ jobs:
           except URLError as error:
               print('PITON public games unavailable:', error)
 
+          novice_score = None
           duel_entries = {}
           for name, board in boards.items():
               found = []
@@ -131,6 +132,8 @@ jobs:
                       reference = re.search(r'\b(novice|apprentice|journeyman|expert) by alexander\b', row, re.I)
                       if name == 'Duels' and reference:
                           print('DUELS BASELINE:', row)
+                          if reference.group(1).lower() == 'novice':
+                              novice_score = row.split()[5]
               print(name + (': ' + str(found) if found else ': no matching public row'))
 
           for link, summary in duel_entries.items():
@@ -168,24 +171,84 @@ jobs:
               except URLError as error:
                   print('GLOBAL RANK unavailable:', error)
 
-          for label, entry_id in [('PITON', 'f1d9a866-1a40-46db-aa1a-a8b8e863d450'),
-                                  ('novice', 'de9648f9-2b1b-4a60-8848-fd61b904372f')]:
-              entry_path = f"/leaderboards/{boards['Duels']}/entries/{entry_id}"
-              try:
-                  entry_html = get(entry_path)
-                  trajectory = re.search(r'Rating Trajectory', entry_html, re.I)
-                  if trajectory:
-                      nearby = html.unescape(entry_html[trajectory.end():trajectory.end()+1400])
-                      print('RATING CHART:', label, ' '.join(nearby.split()))
-                  for page_number in range(5):
-                      markup = entry_html if page_number == 0 else get(entry_path + f'?page={page_number}')
-                      history = Rows()
-                      history.feed(markup)
-                      games = [row for row, urls in history.rows if any('/games/' in url for url in urls)]
-                      if not games:
-                          break
-                      print('RATING HISTORY:', label, page_number, games)
-              except URLError as error:
-                  print('RATING HISTORY unavailable:', label, error)
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timezone
+          from decimal import Decimal
+
+          def read_history(label, link, limit):
+              events = {}
+              seen_games = set()
+              for page_number in range(limit):
+                  path = link if page_number == 0 else link + f'?page={page_number}'
+                  history = Rows()
+                  history.feed(get(path))
+                  new_games = 0
+                  for row, urls in history.rows:
+                      replay = next((url for url in urls if '/games/' in url), None)
+                      if replay is None or replay in seen_games:
+                          continue
+                      new_games += 1
+                      seen_games.add(replay)
+                      timestamp = re.match(r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s', row)
+                      delta = re.search(r' ([+-]\d+(?:\.\d+)?)\s+\d+(?:\.\d+)?\s+Watch$', row)
+                      if timestamp is None or delta is None:
+                          raise ValueError(f'Unparsed Arena game for {label}: {row}')
+                      value = Decimal(delta.group(1))
+                      uncertainty = Decimal('0.5').scaleb(value.as_tuple().exponent)
+                      minute = timestamp.group(1)
+                      earlier_delta, earlier_error = events.get(minute, (Decimal(0), Decimal(0)))
+                      events[minute] = earlier_delta + value, earlier_error + uncertainty
+                  if new_games < 20:
+                      break
+              print('COMPARED GAMES:', label, len(seen_games), min(events, default='n/a'),
+                    max(events, default='n/a'), flush=True)
+              return events
+
+          def compare_with_novice(label, score, games, novice_score, novice_games):
+              if not games or not novice_games:
+                  return
+              # Reconstruct a score range after each minute of completed games.
+              first_minute = max(min(games), min(novice_games))
+              minutes = sorted((minute for minute in games.keys() | novice_games.keys()
+                                if minute >= first_minute), reverse=True)
+              end = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')
+              gap = score - novice_score
+              error = Decimal('0.1')
+              periods = []
+              for minute in minutes:
+                  periods.append((minute, end, gap, error))
+                  own_delta, own_error = games.get(minute, (0, 0))
+                  novice_delta, novice_error = novice_games.get(minute, (0, 0))
+                  gap += novice_delta - own_delta
+                  error += own_error + novice_error
+                  end = minute
+              best = max(periods, key=lambda period: period[2])
+              confirmed = [period for period in periods if period[2] > period[3]]
+              possible = [period for period in periods if period[2] + period[3] > 0]
+              print('RATING COMPARISON:', label, 'best', *(str(item) for item in best),
+                    'confirmed_minutes', len(confirmed), 'possible_minutes', len(possible))
+              if confirmed:
+                  start, finish, gap, error = confirmed[0]
+                  print('LATEST LEAD:', label, start, finish, gap, error)
+
+          try:
+              novice_link = f"/leaderboards/{boards['Duels']}/entries/de9648f9-2b1b-4a60-8848-fd61b904372f"
+              if novice_score is not None:
+                  novice_score = Decimal(novice_score)
+                  with ThreadPoolExecutor(max_workers=5) as pool:
+                      novice_future = pool.submit(read_history, 'novice', novice_link, 14)
+                      entries = []
+                      for link, row in duel_entries.items():
+                          match = re.match(r'^\d+ (.*?) by IlyaYakovenko (\d+\.\d+)\b', row, re.I)
+                          if match:
+                              label, score = match.groups()
+                              entries.append((label, Decimal(score), pool.submit(read_history, label, link, 14)))
+                      novice_games = novice_future.result()
+                      for label, score, future in entries:
+                          compare_with_novice(label, score, future.result(), novice_score, novice_games)
+              else:
+                  print('RATING COMPARISON unavailable: no public standing for novice')
+          except (URLError, ValueError) as error:
+              print('RATING COMPARISON unavailable:', error)
 
           PY
