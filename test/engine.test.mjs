@@ -43,6 +43,18 @@ test('search takes an immediate forced win', () => {
   assert.equal(chooseMove(state, { clock: () => 0 }), 'left');
 });
 
+test('PITON avoids an early head collision when two guaranteed exits are available', () => {
+  // Arena replay e85ef35e-02f8-4f93-ba71-f41e7fbd10d0, turn 12.
+  const piton = snake('piton', [[5, 5], [5, 6], [4, 6], [4, 5]], 96);
+  const opponent = snake('opponent', [[3, 5], [2, 5], [2, 6], [2, 7]], 90);
+  const payload = request([piton, opponent], { food: [[8, 10]] });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  const state = readState(payload);
+  const search = { ...duelSearch, clock: () => 0 };
+  assert.equal(chooseMove(state, search), 'left');
+  assert.ok(['right', 'down'].includes(chooseMove(state, { ...search, avoidOpeningDraw: true })));
+});
+
 test('PITON looks farther ahead before entering a late duel trap', () => {
   // Arena replay bcadd9cd-8de6-4fd5-b776-819202153c2f, turn 189.
   const piton = snake('piton', [
@@ -146,12 +158,13 @@ test('deployed profiles use distinct metadata and their configured search policy
     const details = await worker.fetch(new Request('https://example.com/'), env);
     const { color, version } = await details.json();
     colors.add(color);
-    assert.equal(version, id === 'piton' ? '1.1.2' : profile.version ?? `1.0.0-${id}`);
+    assert.equal(version, id === 'piton' ? '1.1.3' : profile.version ?? `1.0.0-${id}`);
     const response = await worker.fetch(new Request('https://example.com/move', {
       method: 'POST', body: JSON.stringify(payload)
     }), env);
     const expected = chooseMove(readState(payload), {
-      ...(id === 'piton' ? duelSearch : hostedSearch), w: profile.weights, clock: () => 0
+      ...(id === 'piton' ? duelSearch : hostedSearch), w: profile.weights, clock: () => 0,
+      avoidOpeningDraw: id === 'piton'
     });
     assert.deepEqual(await response.json(), { move: expected });
   }

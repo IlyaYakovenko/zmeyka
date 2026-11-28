@@ -212,10 +212,10 @@ function legalMoves(state) {
   return state.snakes.map(snake => moveOptions(state, snake, open));
 }
 
-function search(state, depth, context, previousMove, minimum = -Infinity) {
+function search(state, depth, context, previousMove, minimum = -Infinity, rootMoves) {
   const { id, deadline, clock, maxNodes, prune } = context;
   const options = legalMoves(state);
-  const candidates = options[0].length ? options[0].slice() : [0, 1, 2, 3];
+  const candidates = rootMoves?.slice() ?? (options[0].length ? options[0].slice() : [0, 1, 2, 3]);
   if (candidates.includes(previousMove)) {
     candidates.splice(candidates.indexOf(previousMove), 1);
     candidates.unshift(previousMove);
@@ -254,15 +254,28 @@ function search(state, depth, context, previousMove, minimum = -Infinity) {
 
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
-  w = weights, policy = 'search', prune = false, onSearch
+  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
   const { neighbors } = field;
   const options = legalMoves(state);
-  const candidates = options[0].length ? options[0] : [0, 1, 2, 3];
+  let candidates = options[0].length ? options[0] : [0, 1, 2, 3];
   const blocked = occupancy(state, !field.constrictor);
   const id = snakes[0].id;
+  if (avoidOpeningDraw && snakes.length === 2 && snakes[0].body.length <= 5 && snakes[0].health >= 70 &&
+      snakes[0].body.length === snakes[1].body.length) {
+    const head = snakes[0].body[0] * 4;
+    const rivalHead = snakes[1].body[0] * 4;
+    const canTie = candidates.some(dir => options[1].some(reply =>
+      neighbors[head + dir] === neighbors[rivalHead + reply]));
+    if (canTie) {
+      const escapes = candidates.filter(dir =>
+        replies(state, options, dir).every(joint => advance(state, joint).snakes.some(snake => snake.id === id))
+      );
+      if (escapes.length >= 2) candidates = escapes;
+    }
+  }
   const context = {
     clock, maxNodes, w, prune, nodes: 0, deadline: start + milliseconds, id,
     queue: new Int16Array(field.size),
@@ -294,7 +307,7 @@ export function chooseMove(state, {
   let completed = 0;
   if (policy === 'search') {
     for (let depth = 1; depth <= maxDepth; depth++) {
-      const result = search(state, depth, context, best);
+      const result = search(state, depth, context, best, -Infinity, candidates);
       if (!result) break;
       best = result.move;
       completed = depth;
