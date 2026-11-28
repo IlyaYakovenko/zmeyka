@@ -10,7 +10,7 @@ export default {
     if (request.method === 'GET' && path === '/') {
       return Response.json(profile.color
         ? { ...metadata, color: profile.color, version: profile.version ?? `${metadata.version}-${profileId}` }
-        : { ...metadata, version: '1.1.3' });
+        : { ...metadata, version: '1.1.4' });
     }
     if (request.method === 'GET' && path === '/health') return Response.json({ status: 'ok' });
     if (request.method !== 'POST' || !['/start', '/move', '/end'].includes(path)) {

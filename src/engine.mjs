@@ -273,7 +273,7 @@ export function chooseMove(state, {
       const escapes = candidates.filter(dir =>
         replies(state, options, dir).every(joint => advance(state, joint).snakes.some(snake => snake.id === id))
       );
-      if (escapes.length >= 2) candidates = escapes;
+      if (escapes.length) candidates = escapes;
     }
   }
   const context = {

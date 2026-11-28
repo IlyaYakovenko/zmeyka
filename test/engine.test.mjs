@@ -55,6 +55,17 @@ test('PITON avoids an early head collision when two guaranteed exits are availab
   assert.ok(['right', 'down'].includes(chooseMove(state, { ...search, avoidOpeningDraw: true })));
 });
 
+test('PITON uses the only guaranteed exit from a double head collision threat', () => {
+  // Arena replay 076a376f-a9e6-4a69-a24e-a243d0f06a30, turn 3.
+  const piton = snake('piton', [[5, 6], [5, 7], [5, 8]], 97);
+  const opponent = snake('opponent', [[6, 5], [7, 5], [8, 5]], 97);
+  const payload = request([piton, opponent], { food: [[10, 4], [6, 10], [5, 5]] });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  assert.equal(chooseMove(readState(payload), {
+    ...duelSearch, clock: () => 0, avoidOpeningDraw: true
+  }), 'left');
+});
+
 test('PITON looks farther ahead before entering a late duel trap', () => {
   // Arena replay bcadd9cd-8de6-4fd5-b776-819202153c2f, turn 189.
   const piton = snake('piton', [
@@ -158,7 +169,7 @@ test('deployed profiles use distinct metadata and their configured search policy
     const details = await worker.fetch(new Request('https://example.com/'), env);
     const { color, version } = await details.json();
     colors.add(color);
-    assert.equal(version, id === 'piton' ? '1.1.3' : profile.version ?? `1.0.0-${id}`);
+    assert.equal(version, id === 'piton' ? '1.1.4' : profile.version ?? `1.0.0-${id}`);
     const response = await worker.fetch(new Request('https://example.com/move', {
       method: 'POST', body: JSON.stringify(payload)
     }), env);
