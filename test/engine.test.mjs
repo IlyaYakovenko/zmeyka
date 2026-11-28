@@ -58,9 +58,11 @@ test('PITON looks farther ahead before entering a late duel trap', () => {
   Object.assign(payload.board, { width: 11, height: 11 });
   const state = readState(payload);
   assert.equal(chooseMove(state, { ...duelSearch, clock: () => 0 }), 'right');
-  const options = duelSearchFor(payload.board.snakes, payload.you);
+  const options = duelSearchFor(payload.board, payload.you);
   assert.equal(chooseMove(state, { ...options, clock: () => 0 }), 'down');
-  assert.strictEqual(duelSearchFor(payload.board.snakes, opponent), duelSearch);
+  assert.strictEqual(duelSearchFor(payload.board, opponent), duelSearch);
+  const awayFromEdge = { ...piton, body: [point([5, 5]), ...piton.body.slice(1)] };
+  assert.strictEqual(duelSearchFor(payload.board, awayFromEdge), duelSearch);
 });
 
 test('constrictor grows after collisions and keeps health at 100', () => {
@@ -123,7 +125,7 @@ test('deployed profiles use distinct metadata and their configured search policy
     const details = await worker.fetch(new Request('https://example.com/'), env);
     const { color, version } = await details.json();
     colors.add(color);
-    assert.equal(version, id === 'piton' ? '1.1.1' : `1.0.0-${id}`);
+    assert.equal(version, id === 'piton' ? '1.1.2' : `1.0.0-${id}`);
     const response = await worker.fetch(new Request('https://example.com/move', {
       method: 'POST', body: JSON.stringify(payload)
     }), env);
