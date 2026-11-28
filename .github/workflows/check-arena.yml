@@ -199,13 +199,26 @@ jobs:
                           match_html = get(replay)
                           visible = VisibleText()
                           visible.feed(match_html)
-                          print('LOSS DETAILS:', root + replay, ' | '.join(visible.parts)[:1800])
+                          print('LOSS DETAILS:', root + replay, row, ' | '.join(visible.parts)[:1500])
+                          scripts = re.findall(r'<script\b[^>]*src="([^"]+)"', match_html, re.I)
+                          print('REPLAY SCRIPTS:', scripts)
+                          for form in re.findall(r'<form\b[^>]*>[\s\S]*?</form>', match_html, re.I):
+                              form_tag = form.split('>', 1)[0] + '>'
+                              action = re.search(r'\baction="([^"]*)"', form_tag, re.I)
+                              if not re.search(r'turn.json|game-turn', form_tag, re.I):
+                                  continue
+                              print('REPLAY FORM:', action.group(1) if action else 'no-action',
+                                    re.findall(r'\bname="([^"]+)"', form),
+                                    re.findall(r'\b(?:min|max)="(\d+)"', form),
+                                    re.findall(r'<option\b[^>]*value="([a-f0-9-]{36})"', form))
+                          replay_attributes = re.findall(r'\b(data-[\w-]*(?:replay|game|turn)[\w-]*)="([^"]*)"', match_html)
+                          print('REPLAY ATTRIBUTES:', [(name, value if re.fullmatch(r'[a-zA-Z0-9/._:-]{1,145}', value) else str(len(value)))
+                                                       for name, value in replay_attributes[:20]])
                       if losses:
                           asset = re.search(r'src="(/assets/turn-json\.[a-z0-9]+\.js)"', get(losses[0][1]))
                           if asset:
                               source = get(asset.group(1))
-                              for match in list(re.finditer(r'fetch\(|/api/|/turns?/', source))[:10]:
-                                  print('TURN API:', source[max(0, match.start()-100):match.start()+170])
+                              print('REPLAY CLIENT:', source[:3500])
               except URLError as error:
                   print('DUELS HISTORY unavailable:', error)
 
