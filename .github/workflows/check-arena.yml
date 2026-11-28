@@ -240,11 +240,12 @@ jobs:
                   if piton_entry or hunt_entry:
                       limit = 3 if piton_entry else 1
                       losses = [(row, replay) for row, replay in games if '2nd' in row][:limit]
-                      for row, replay in losses:
+                      draws = [(row, replay) for row, replay in games if ' Draw ' in row][:2] if piton_entry else []
+                      for row, replay in losses + draws:
                           match_html = get(replay)
                           visible = VisibleText()
                           visible.feed(match_html)
-                          print('LOSS DETAILS:', root + replay, row, ' | '.join(visible.parts)[:1500])
+                          print('PITON GAME DETAILS:', root + replay, row, ' | '.join(visible.parts)[:1500])
                           try:
                               endpoint = '/api' + replay
                               game_info = json.loads(get(endpoint))
