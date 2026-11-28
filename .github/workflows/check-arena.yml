@@ -60,7 +60,7 @@ jobs:
     steps:
       - name: Read public Arena standings
         run: |
-          python3 - <<'PY'
+          python3 -u - <<'PY'
           import html
           import json
           import re
@@ -202,20 +202,25 @@ jobs:
                           visible.feed(match_html)
                           print('LOSS DETAILS:', root + replay, row, ' | '.join(visible.parts)[:1500])
                           try:
-                              replay_api = '/api' + replay + '/frames'
-                              document = json.loads(get(replay_api))
-                              if isinstance(document, dict):
-                                  frames = next((v for k, v in document.items() if k.lower() == 'frames'
-                                                 and isinstance(v, list)), [])
-                              else:
-                                  frames = document
-                              print('REPLAY FRAMES:', replay, len(frames),
-                                    list(document)[:15] if isinstance(document, dict) else 'list')
-                              if frames:
-                                  selected = [frames[0], *frames[-6:]]
-                                  for frame in selected:
-                                      print('REPLAY FRAME:', replay, json.dumps(frame, separators=(',', ':'))[:3300])
-                          except (URLError, ValueError, TypeError) as error:
+                              endpoint = '/api' + replay
+                              game_info = json.loads(get(endpoint))
+                              latest_turn = game_info['LastFrame']['Turn']
+                              offset = max(0, latest_turn - 16)
+                              frames = json.loads(get(f'{endpoint}/frames?offset={offset}&limit=18'))['Frames']
+                              print('REPLAY END:', replay, latest_turn, len(frames))
+                              for frame in frames:
+                                  snakes = []
+                                  for snake in frame['Snakes']:
+                                      snakes.append({
+                                          'id': snake['ID'], 'name': snake['Name'], 'health': snake['Health'],
+                                          'body': [[p['X'], p['Y']] for p in snake['Body']],
+                                          'cause': snake['EliminatedCause'], 'error': snake['Error'],
+                                          'http': snake['StatusCode'], 'latency': snake['Latency'],
+                                      })
+                                  observed = {'turn': frame['Turn'], 'snakes': snakes,
+                                              'food': [[p['X'], p['Y']] for p in frame['Food']]}
+                                  print('REPLAY FRAME:', replay, json.dumps(observed, separators=(',', ':')))
+                          except (URLError, ValueError, TypeError, KeyError) as error:
                               print('REPLAY FRAMES unavailable:', replay, error)
               except URLError as error:
                   print('DUELS HISTORY unavailable:', error)
