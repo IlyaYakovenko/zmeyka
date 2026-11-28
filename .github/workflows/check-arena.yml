@@ -10,6 +10,49 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
+      - name: Check public Worker endpoints
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          def check(url, payload=None):
+              request = Request(url, headers={'Cache-Control': 'no-cache'})
+              if payload is not None:
+                  request.data = json.dumps(payload).encode()
+                  request.add_header('Content-Type', 'application/json')
+              try:
+                  with urlopen(request, timeout=6) as response:
+                      print('WORKER:', url, response.status, response.read(500).decode(), flush=True)
+                      return response.status == 200
+              except HTTPError as error:
+                  body = error.read(30000).decode(errors='replace')
+                  title = re.search(r'<title>(.*?)</title>', body, re.S | re.I)
+                  marker = ' Cloudflare Error 1027' if re.search(r'\b1027\b', body) else ''
+                  detail = ' '.join(title.group(1).split()) if title else body[:150]
+                  print('WORKER:', url, error.code, marker, detail, flush=True)
+              except (URLError, TimeoutError) as error:
+                  print('WORKER:', url, 'unreachable', error, flush=True)
+              return False
+
+          def snake(label, x):
+              return {'id': label, 'health': 100, 'body': [{'x': x, 'y': 3}] * 3}
+
+          own, opponent = snake('probe', 2), snake('opponent', 8)
+          sample = {
+              'game': {'timeout': 500, 'ruleset': {'name': 'standard', 'settings': {}}},
+              'turn': 0,
+              'board': {'width': 11, 'height': 11, 'snakes': [own, opponent],
+                        'food': [{'x': 5, 'y': 5}], 'hazards': []},
+              'you': own,
+          }
+          for name in ('zmeyka', 'piton-hunt', 'piton-control', 'piton-press'):
+              url = f'https://{name}.zmeyka-7c91198de3bf.workers.dev'
+              if check(url + '/'):
+                  check(url + '/move', sample)
+          PY
       - name: Read public Arena standings
         run: |
           python3 - <<'PY'
