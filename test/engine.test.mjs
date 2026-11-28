@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { advance, chooseMove, moves, readState } from '../src/engine.mjs';
 import { createBotServer } from '../src/server.mjs';
 import worker from '../src/worker.mjs';
-import { duelSearch, hostedSearch, profiles } from '../src/profiles.mjs';
+import { duelSearch, duelSearchFor, hostedSearch, profiles } from '../src/profiles.mjs';
 
 const point = ([x, y]) => ({ x, y });
 const snake = (id, body, health = 100) => ({ id, body: body.map(point), health });
@@ -41,6 +41,26 @@ test('search takes an immediate forced win', () => {
   const b = snake('b', [[0, 0], [1, 0], [1, 0]]);
   const state = readState(request([a, b]));
   assert.equal(chooseMove(state, { clock: () => 0 }), 'left');
+});
+
+test('PITON looks farther ahead before entering a late duel trap', () => {
+  // Arena replay bcadd9cd-8de6-4fd5-b776-819202153c2f, turn 189.
+  const piton = snake('piton', [
+    [9, 2], [8, 2], [8, 1], [7, 1], [7, 2], [7, 3], [8, 3],
+    [9, 3], [10, 3], [10, 4], [10, 5], [10, 6], [10, 7]
+  ], 77);
+  const opponent = snake('opponent', [
+    [5, 0], [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5], [6, 6],
+    [5, 6], [5, 7], [5, 8], [5, 9], [5, 10], [6, 10], [7, 10]
+  ], 86);
+  const food = [[0, 7], [0, 5], [3, 10], [2, 9], [2, 10], [0, 0], [4, 4]];
+  const payload = request([piton, opponent], { food });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  const state = readState(payload);
+  assert.equal(chooseMove(state, { ...duelSearch, clock: () => 0 }), 'right');
+  const options = duelSearchFor(payload.board.snakes, payload.you);
+  assert.equal(chooseMove(state, { ...options, clock: () => 0 }), 'down');
+  assert.strictEqual(duelSearchFor(payload.board.snakes, opponent), duelSearch);
 });
 
 test('constrictor grows after collisions and keeps health at 100', () => {
@@ -103,7 +123,7 @@ test('deployed profiles use distinct metadata and their configured search policy
     const details = await worker.fetch(new Request('https://example.com/'), env);
     const { color, version } = await details.json();
     colors.add(color);
-    assert.equal(version, id === 'piton' ? '1.1.0' : `1.0.0-${id}`);
+    assert.equal(version, id === 'piton' ? '1.1.1' : `1.0.0-${id}`);
     const response = await worker.fetch(new Request('https://example.com/move', {
       method: 'POST', body: JSON.stringify(payload)
     }), env);

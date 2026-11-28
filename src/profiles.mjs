@@ -18,3 +18,11 @@ export const profiles = {
 
 export const hostedSearch = { maxNodes: 96, maxDepth: 3 };
 export const duelSearch = { maxNodes: 192, maxDepth: 5, prune: true };
+const duelEscapeSearch = { ...duelSearch, maxNodes: 384, maxDepth: 8, milliseconds: 7.5 };
+
+export function duelSearchFor(snakes, you) {
+  const opponent = snakes.find(snake => snake.id !== you.id);
+  return you.body.length >= 10 && you.body.length < opponent.body.length
+    ? duelEscapeSearch
+    : duelSearch;
+}
