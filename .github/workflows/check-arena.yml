@@ -62,6 +62,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import html
+          import json
           import re
           from html.parser import HTMLParser
           from urllib.error import URLError
@@ -200,25 +201,22 @@ jobs:
                           visible = VisibleText()
                           visible.feed(match_html)
                           print('LOSS DETAILS:', root + replay, row, ' | '.join(visible.parts)[:1500])
-                          scripts = re.findall(r'<script\b[^>]*src="([^"]+)"', match_html, re.I)
-                          print('REPLAY SCRIPTS:', scripts)
-                          for form in re.findall(r'<form\b[^>]*>[\s\S]*?</form>', match_html, re.I):
-                              form_tag = form.split('>', 1)[0] + '>'
-                              action = re.search(r'\baction="([^"]*)"', form_tag, re.I)
-                              if not re.search(r'turn.json|game-turn', form_tag, re.I):
-                                  continue
-                              print('REPLAY FORM:', action.group(1) if action else 'no-action',
-                                    re.findall(r'\bname="([^"]+)"', form),
-                                    re.findall(r'\b(?:min|max)="(\d+)"', form),
-                                    re.findall(r'<option\b[^>]*value="([a-f0-9-]{36})"', form))
-                          replay_attributes = re.findall(r'\b(data-[\w-]*(?:replay|game|turn)[\w-]*)="([^"]*)"', match_html)
-                          print('REPLAY ATTRIBUTES:', [(name, value if re.fullmatch(r'[a-zA-Z0-9/._:-]{1,145}', value) else str(len(value)))
-                                                       for name, value in replay_attributes[:20]])
-                      if losses:
-                          asset = re.search(r'src="(/assets/turn-json\.[a-z0-9]+\.js)"', get(losses[0][1]))
-                          if asset:
-                              source = get(asset.group(1))
-                              print('REPLAY CLIENT:', source[:3500])
+                          try:
+                              replay_api = '/api' + replay + '/frames'
+                              document = json.loads(get(replay_api))
+                              if isinstance(document, dict):
+                                  frames = next((v for k, v in document.items() if k.lower() == 'frames'
+                                                 and isinstance(v, list)), [])
+                              else:
+                                  frames = document
+                              print('REPLAY FRAMES:', replay, len(frames),
+                                    list(document)[:15] if isinstance(document, dict) else 'list')
+                              if frames:
+                                  selected = [frames[0], *frames[-6:]]
+                                  for frame in selected:
+                                      print('REPLAY FRAME:', replay, json.dumps(frame, separators=(',', ':'))[:3300])
+                          except (URLError, ValueError, TypeError) as error:
+                              print('REPLAY FRAMES unavailable:', replay, error)
               except URLError as error:
                   print('DUELS HISTORY unavailable:', error)
 
