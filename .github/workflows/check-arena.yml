@@ -6,9 +6,9 @@ on:
     paths: ['.github/workflows/check-arena.yml']
 permissions: {}
 jobs:
-  inspect:
+  worker-status:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 2
     steps:
       - name: Check public Worker endpoints
         run: |
@@ -19,7 +19,8 @@ jobs:
           from urllib.request import Request, urlopen
 
           def check(url, payload=None):
-              request = Request(url, headers={'Cache-Control': 'no-cache'})
+              request = Request(url, headers={'Cache-Control': 'no-cache',
+                                              'User-Agent': 'PITON-health-check/1.0'})
               if payload is not None:
                   request.data = json.dumps(payload).encode()
                   request.add_header('Content-Type', 'application/json')
@@ -53,6 +54,10 @@ jobs:
               if check(url + '/'):
                   check(url + '/move', sample)
           PY
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
       - name: Read public Arena standings
         run: |
           python3 - <<'PY'
