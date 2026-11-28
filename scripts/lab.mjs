@@ -153,19 +153,22 @@ function compareDuelSearch() {
   }
 }
 
-function benchmarkPosition(seed, rules, count, phase) {
+function benchmarkPosition(seed, rules, count, phase, profile) {
   const request = startRequest(seed, rules, count);
   if (phase === 0) return request;
-  const extent = phase === 1 ? 5 : 11;
+  const huntDuel = profile === 'hunt' && rules === 'standard' && count === 2;
+  const extent = phase === 1 ? 5 : huntDuel ? 16 : 11;
   for (const [index, snake] of request.board.snakes.entries()) {
     const { x, y } = snake.body[0];
     const dx = x === 1 ? 1 : -1;
     const dy = y === 1 ? 1 : -1;
     const path = [
       [0, 0], [1, 0], [2, 0], [3, 0], [3, -1], [2, -1],
-      [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1]
+      [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1],
+      [-1, 2], [0, 2], [1, 2], [2, 2], [3, 2]
     ];
-    const length = phase === 2 && rules === 'standard' && count === 2 && index === 0 ? extent - 1 : extent;
+    const shorter = phase === 2 && rules === 'standard' && count === 2 && index === Number(huntDuel);
+    const length = shorter ? extent - 1 : extent;
     snake.body = path.slice(0, length).map(([a, b]) => ({ x: x + a * dx, y: y + b * dy }));
     if (rules === 'constrictor') snake.body.push(snake.body.at(-1));
     snake.health = rules === 'constrictor' ? 100 : phase === 1 ? 64 : 18;
@@ -190,7 +193,7 @@ async function benchmark(url, duelsOnly = false) {
       const modes = duelsOnly ? Array(4).fill('standard') : ['standard', 'standard', 'royale', 'constrictor'];
       await Promise.all(modes.map(async (rules, i) => {
         const seed = duelsOnly ? (batch + 15) * 997 + i * 89 : batch + 15;
-        const request = benchmarkPosition(seed, rules, duelsOnly || i === 0 ? 2 : 4, batch % 3);
+        const request = benchmarkPosition(seed, rules, duelsOnly || i === 0 ? 2 : 4, batch % 3, profile);
         const start = performance.now();
         const response = await fetch(target + '/move', {
           method: 'POST', headers: { 'content-type': 'application/json' },

@@ -9,7 +9,7 @@ export default {
     if (!profile) return Response.json({ error: 'Unknown bot profile' }, { status: 500 });
     if (request.method === 'GET' && path === '/') {
       return Response.json(profile.color
-        ? { ...metadata, color: profile.color, version: `${metadata.version}-${profileId}` }
+        ? { ...metadata, color: profile.color, version: profile.version ?? `${metadata.version}-${profileId}` }
         : { ...metadata, version: '1.1.2' });
     }
     if (request.method === 'GET' && path === '/health') return Response.json({ status: 'ok' });
@@ -19,9 +19,9 @@ export default {
     if (path !== '/move') return Response.json({});
     try {
       const payload = await request.json();
-      const duel = profileId === 'piton' && payload.board.snakes.length === 2 &&
+      const duel = (profileId === 'piton' || profileId === 'hunt') && payload.board.snakes.length === 2 &&
         payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
-      const search = duel ? duelSearchFor(payload.board, payload.you) : hostedSearch;
+      const search = duel ? duelSearchFor(payload.board, payload.you, profileId) : hostedSearch;
       return Response.json(move(payload, { ...search, w: profile.weights }));
     } catch {
       return Response.json({ error: 'Invalid game request' }, { status: 400 });

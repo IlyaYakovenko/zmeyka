@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [hunt, control, press]
+        profile: ${{ fromJSON(endsWith(github.event.head_commit.message, '[hunt]') && '["hunt"]' || '["hunt","control","press"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,8 +33,28 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Validate and deploy Hunt from a preview
+        id: hunt
+        if: matrix.profile == 'hunt'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SEARCH_PROFILE: hunt
+        run: |
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/piton-hunt-version.jsonl"
+          npx --yes wrangler@4.168.0 versions upload --config wrangler.variants.toml --env hunt --preview-alias duel-validation
+          version=$(jq -ers '[.[] | select(.type == "version-upload")] | last | .version_id' "$WRANGLER_OUTPUT_FILE_PATH")
+          url=$(jq -ers '[.[] | select(.type == "version-upload")] | last | (.preview_alias_url // .preview_url)' "$WRANGLER_OUTPUT_FILE_PATH")
+          [[ "$version" =~ ^[0-9a-f-]{36}$ ]]
+          [[ "$url" =~ ^https://[a-z0-9.-]+\.workers\.dev/?$ ]]
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --max-time 8 "${url%/}/" \
+            | jq -e '.version == "1.0.1-hunt"'
+          node scripts/lab.mjs bench-duels "$url"
+          npx --yes wrangler@4.168.0 versions deploy "$version@100%" --config wrangler.variants.toml --env hunt --yes
+          printf 'url=%s\n' 'https://piton-hunt.zmeyka-7c91198de3bf.workers.dev' >> "$GITHUB_OUTPUT"
       - name: Deploy the selected Worker
         id: deploy
+        if: matrix.profile != 'hunt'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -44,14 +64,16 @@ jobs:
           command: deploy --config wrangler.variants.toml --env ${{ matrix.profile }}
       - name: Verify the public profile and move latency
         env:
-          WORKER_URL: ${{ steps.deploy.outputs.deployment-url }}
+          WORKER_URL: ${{ steps.hunt.outputs.url || steps.deploy.outputs.deployment-url }}
           PROFILE: ${{ matrix.profile }}
+          SEARCH_PROFILE: ${{ matrix.profile }}
+          EXPECTED_VERSION: ${{ matrix.profile == 'hunt' && '1.0.1-hunt' || format('1.0.0-{0}', matrix.profile) }}
         run: |
           case "$WORKER_URL" in
             "https://piton-$PROFILE."*.workers.dev) ;;
             *) echo "Unexpected Workers URL"; exit 1 ;;
           esac
           curl --fail --silent --show-error --retry 12 --retry-delay 8 --retry-max-time 100 --retry-all-errors --max-time 8 "$WORKER_URL/" \
-            | jq --exit-status --arg profile "$PROFILE" '.apiversion == "1" and .version == ("1.0.0-" + $profile)'
+            | jq --exit-status --arg version "$EXPECTED_VERSION" '.apiversion == "1" and .version == $version'
           printf 'Variant URL: %s\n' "$WORKER_URL"
           node scripts/lab.mjs bench "$WORKER_URL"

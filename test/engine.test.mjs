@@ -76,6 +76,27 @@ test('constrictor grows after collisions and keeps health at 100', () => {
   assert.equal(second.snakes[0].body.at(-1), second.snakes[0].body.at(-2));
 });
 
+test('Hunt looks past a trap at the edge when it is already longer', () => {
+  // Arena replay 290177dd-5ecc-46a3-98c0-d45dacd4fd26, turn 211.
+  const hunt = snake('hunt', [
+    [2, 1], [2, 2], [2, 3], [2, 4], [1, 4], [0, 4], [0, 5], [0, 6], [0, 7], [0, 8],
+    [0, 9], [0, 10], [1, 10], [2, 10], [3, 10], [4, 10], [4, 9], [3, 9], [2, 9], [1, 9]
+  ], 92);
+  const opponent = snake('opponent', [
+    [4, 1], [4, 2], [4, 3], [4, 4], [5, 4], [6, 4], [7, 4], [8, 4],
+    [9, 4], [10, 4], [10, 5], [10, 6], [10, 7], [9, 7], [8, 7]
+  ], 50);
+  const food = [[8, 0], [1, 0], [5, 0], [4, 0], [5, 2], [1, 2]];
+  const payload = request([hunt, opponent], { food });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  const state = readState(payload);
+  const style = { w: profiles.hunt.weights, clock: () => 0 };
+  const options = duelSearchFor(payload.board, payload.you, 'hunt');
+  assert.equal(chooseMove(state, { ...hostedSearch, ...style }), 'left');
+  assert.equal(chooseMove(state, { ...options, ...style }), 'down');
+  assert.strictEqual(duelSearchFor(payload.board, opponent, 'hunt'), hostedSearch);
+});
+
 test('zero search budget returns a safe move and honors a lethal hazard', () => {
   const a = snake('a', [[0, 0], [0, 0], [0, 0]], 3);
   const state = readState(request([a], { name: 'royale', hazards: [[0, 1]] }));
@@ -125,7 +146,7 @@ test('deployed profiles use distinct metadata and their configured search policy
     const details = await worker.fetch(new Request('https://example.com/'), env);
     const { color, version } = await details.json();
     colors.add(color);
-    assert.equal(version, id === 'piton' ? '1.1.2' : `1.0.0-${id}`);
+    assert.equal(version, id === 'piton' ? '1.1.2' : profile.version ?? `1.0.0-${id}`);
     const response = await worker.fetch(new Request('https://example.com/move', {
       method: 'POST', body: JSON.stringify(payload)
     }), env);
