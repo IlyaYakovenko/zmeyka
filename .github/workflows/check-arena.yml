@@ -235,8 +235,11 @@ jobs:
                   print('DUELS ENTRY:', root + link, summary)
                   for row, replay in games[:12]:
                       print('DUELS HISTORY:', row, root + replay)
-                  if '/entries/f1d9a866' in link:
-                      losses = [(row, replay) for row, replay in games if '2nd' in row][:3]
+                  piton_entry = '/entries/f1d9a866' in link
+                  hunt_entry = '/entries/401a557c' in link
+                  if piton_entry or hunt_entry:
+                      limit = 3 if piton_entry else 1
+                      losses = [(row, replay) for row, replay in games if '2nd' in row][:limit]
                       for row, replay in losses:
                           match_html = get(replay)
                           visible = VisibleText()
