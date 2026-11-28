@@ -6,6 +6,44 @@ on:
     paths: ['.github/workflows/check-arena.yml']
 permissions: {}
 jobs:
+  duels-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Record PITON and Novice in Duels
+        run: |
+          python3 -u - <<'PY'
+          import html
+          import re
+          from datetime import datetime, timezone
+          from urllib.request import Request, urlopen
+
+          board = 'https://arena.battlesnake.com/leaderboards/77212f22-20f5-4e0c-8db6-78844318a9bc'
+          rows = {}
+          snakes = {
+              'PITON': r'^\d+ PITON by IlyaYakovenko ',
+              'Novice': r'^\d+ novice by alexander ',
+          }
+          for page in range(5):
+              url = board + f'?page={page}&sort=rating'
+              request = Request(url, headers={'Cache-Control': 'no-cache',
+                                              'User-Agent': 'PITON-standings-check/1.0'})
+              with urlopen(request, timeout=10) as response:
+                  document = response.read().decode()
+              captured = datetime.now(timezone.utc).isoformat(timespec='seconds')
+              for match in re.finditer(r'<tr\b[^>]*>(.*?)</tr>', document, re.S | re.I):
+                  row = ' '.join(html.unescape(re.sub(r'<[^>]+>', ' ', match[1])).split())
+                  for label, pattern in snakes.items():
+                      if label not in rows and re.match(pattern, row, re.I):
+                          rows[label] = row
+                          print('DUELS SNAPSHOT:', captured, label, row)
+              if len(rows) == len(snakes):
+                  break
+          if len(rows) != len(snakes):
+              raise SystemExit('Missing Duels entries: ' + ', '.join(snakes.keys() - rows.keys()))
+          above = int(rows['PITON'].split()[0]) < int(rows['Novice'].split()[0])
+          print('PITON ABOVE NOVICE:', str(above).lower())
+          PY
   worker-status:
     runs-on: ubuntu-latest
     timeout-minutes: 2
