@@ -167,4 +167,25 @@ jobs:
                           print('GLOBAL RANK:', row)
               except URLError as error:
                   print('GLOBAL RANK unavailable:', error)
+
+          for label, entry_id in [('PITON', 'f1d9a866-1a40-46db-aa1a-a8b8e863d450'),
+                                  ('novice', 'de9648f9-2b1b-4a60-8848-fd61b904372f')]:
+              entry_path = f"/leaderboards/{boards['Duels']}/entries/{entry_id}"
+              try:
+                  entry_html = get(entry_path)
+                  trajectory = re.search(r'Rating Trajectory', entry_html, re.I)
+                  if trajectory:
+                      nearby = html.unescape(entry_html[trajectory.end():trajectory.end()+1400])
+                      print('RATING CHART:', label, ' '.join(nearby.split()))
+                  for page_number in range(5):
+                      markup = entry_html if page_number == 0 else get(entry_path + f'?page={page_number}')
+                      history = Rows()
+                      history.feed(markup)
+                      games = [row for row, urls in history.rows if any('/games/' in url for url in urls)]
+                      if not games:
+                          break
+                      print('RATING HISTORY:', label, page_number, games)
+              except URLError as error:
+                  print('RATING HISTORY unavailable:', label, error)
+
           PY
