@@ -254,7 +254,7 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
 
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
-  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, onSearch
+  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
@@ -263,6 +263,28 @@ export function chooseMove(state, {
   let candidates = options[0].length ? options[0] : [0, 1, 2, 3];
   const blocked = occupancy(state, !field.constrictor);
   const id = snakes[0].id;
+  if ((safeRoot || riskNodes) && snakes.length === 2) {
+    const safe = [];
+    const narrow = new Set();
+    for (const dir of candidates) {
+      let survives = true;
+      let wins = true;
+      for (const joint of replies(state, options, dir)) {
+        const next = advance(state, joint);
+        const alive = next.snakes[0]?.id === id;
+        survives &&= alive;
+        wins &&= alive && next.snakes.length === 1;
+        if (riskNodes && alive && next.snakes.length === 2 && legalMoves(next)[0].length <= 1) narrow.add(dir);
+      }
+      if (safeRoot && wins) return moves[dir];
+      if (survives) safe.push(dir);
+    }
+    if (safeRoot && safe.length) candidates = safe;
+    if (candidates.length > 1 && candidates.some(dir => narrow.has(dir))) {
+      maxNodes = Math.max(maxNodes, riskNodes);
+      maxDepth = Math.max(maxDepth, 8);
+    }
+  }
   if (avoidOpeningDraw && snakes.length === 2 && snakes[0].body.length <= 5 && snakes[0].health >= 70 &&
       snakes[0].body.length === snakes[1].body.length) {
     const head = snakes[0].body[0] * 4;

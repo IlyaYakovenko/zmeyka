@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: zmeyka
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: SEARCH_PROFILE
+        value: hosted
+      - key: DUEL_CANDIDATE
+        value: baseline

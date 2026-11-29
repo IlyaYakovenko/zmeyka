@@ -1,3 +1,4 @@
+import { profiles, hostedSearch, duelSearchFor } from './profiles.mjs';
 import { chooseMove, readState } from './engine.mjs';
 
 export const metadata = {
@@ -11,4 +12,23 @@ export function move(request, options = {}) {
       ...options, milliseconds: Math.min(options.milliseconds ?? 18, Math.max(0, timeout - 100))
     })
   };
+}
+
+export const candidates = ['baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768'];
+
+export function profileMetadata(id, candidate = 'baseline') {
+  const profile = profiles[id];
+  const version = id === 'piton' ? '1.1.4' : profile.version ?? `${metadata.version}-${id}`;
+  return { ...metadata, color: profile.color ?? metadata.color,
+    version: id === 'piton' && candidate !== 'baseline' ? `${version}-${candidate}` : version };
+}
+
+export function profileMove(payload, id, candidate = 'baseline', clock) {
+  const duel = (id === 'piton' || id === 'hunt') && payload.board.snakes.length === 2 &&
+    payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
+  const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
+  const active = duel && id === 'piton' ? candidate : 'baseline';
+  return move(payload, { ...search, w: profiles[id].weights, clock,
+    avoidOpeningDraw: duel && id === 'piton', safeRoot: active.includes('safe'),
+    riskNodes: active.includes('risk') ? Number(active.slice(-3)) : 0 });
 }
