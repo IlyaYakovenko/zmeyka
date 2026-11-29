@@ -9,7 +9,7 @@ const cli = process.argv[2] ?? 'battlesnake';
 const seedStart = Number(process.argv[3] ?? 9100);
 const finalists = process.argv.slice(4);
 const climbing = finalists.length === 1 && finalists[0] === 'hillclimb';
-const challenging = finalists.length === 1 && finalists[0] === 'challenge';
+const challenging = finalists.length === 1 && ['challenge', 'escape-challenge'].includes(finalists[0]);
 if (!Number.isSafeInteger(seedStart) || seedStart < 0 || seedStart > 2147483524) {
   throw new Error('Provide a non-negative integer seed no greater than 2147483524');
 }
@@ -131,11 +131,17 @@ async function hillClimb(firstSeed) {
 
 async function challengeRelease(firstSeed) {
   const growth = { w: { ...hillclimbDuel.w, length: 10, food: 2.4 } };
-  const variants = [
+  const searchVariants = [
     ['depth', { ...hillclimbDuel, ...deeperSearch }],
     ['growth', { ...hillclimbDuel, ...growth }],
     ['growth-depth', { ...hillclimbDuel, ...growth, ...deeperSearch }]
   ];
+  const escapeVariants = [
+    ['tail-travel', { ...hillclimbDuel, w: { ...hillclimbDuel.w, tailTravel: true } }],
+    ['catchup', { ...hillclimbDuel, w: { ...hillclimbDuel.w, catchup: true } }],
+    ['tail-and-catchup', { ...hillclimbDuel, w: { ...hillclimbDuel.w, tailTravel: true, catchup: true } }]
+  ];
+  const variants = finalists[0] === 'escape-challenge' ? escapeVariants : searchVariants;
   const play = (seed, pairs, tuning) => series('hillclimb', seed, pairs, tuning, false, true);
   console.log(JSON.stringify({ trial: 'incumbent' }));
   const control = await play(firstSeed, 8);

@@ -77,7 +77,7 @@ function occupancy(state, releaseTail) {
   return cells;
 }
 
-function distance(field, head, blocked, queue, distances, health) {
+function distance(field, head, blocked, queue, distances, health, release = false) {
   distances.fill(-1);
   distances[head] = 0;
   queue[0] = head;
@@ -88,14 +88,26 @@ function distance(field, head, blocked, queue, distances, health) {
     const steps = distances[cell] + 1;
     for (let dir = 0; dir < 4; dir++) {
       const next = field.neighbors[cell * 4 + dir];
-      if (next < 0 || blocked[next] || distances[next] >= 0) continue;
+      if (next < 0 || distances[next] >= 0) continue;
+      if (release ? blocked[next] > steps : blocked[next]) continue;
       if (steps + field.hazards[next] * field.hazardDamage >= health) continue;
       if (read === 0) mobility++;
       distances[next] = steps;
       queue[written++] = next;
     }
   }
-  return mobility;
+  return release ? written : mobility;
+}
+
+function spaceAsTailMoves(field, snake, rival, context) {
+  const { release, queue, escapeDistances } = context;
+  release.fill(0);
+  for (let i = 0; i < snake.body.length; i++) {
+    const cell = snake.body[i];
+    release[cell] = Math.max(release[cell], snake.body.length - i);
+  }
+  for (let i = 0; i < rival.body.length - 1; i++) release[rival.body[i]] = 32767;
+  return distance(field, snake.body[0], release, queue, escapeDistances, snake.health, true);
 }
 
 function evaluate(state, context) {
@@ -161,7 +173,11 @@ function evaluate(state, context) {
     const urgency = 1 + Math.max(0, 50 - health) * 0.085;
     let crowding = 0;
     if (w.escapeSpace) {
-      const shortfall = Math.max(0, Math.min(body.length, 24) - feature.space);
+      const needed = Math.min(body.length, 24);
+      const space = w.tailTravel && feature.space < needed && snakes.length === 2
+        ? Math.max(feature.space, spaceAsTailMoves(field, snakes[i], snakes[1 - i], context))
+        : feature.space;
+      const shortfall = Math.max(0, needed - space);
       const tailDistance = distances[i][body.at(-1)];
       // A reachable tail can let the snake follow itself out of a small pocket.
       const canFollowTail = tailDistance > 0 && tailDistance < body.length;
@@ -175,9 +191,12 @@ function evaluate(state, context) {
   const pressure = w.pressure
     ? w.pressure * Math.max(0, ...features.slice(1).map(feature => 3 - feature.mobility))
     : 0;
-  const lengthAdvantage = w.lengthAdvantage && snakes.length === 2
-    ? w.lengthAdvantage * Math.max(-8, Math.min(8, snakes[0].body.length - snakes[1].body.length))
-    : 0;
+  let lengthAdvantage = 0;
+  if (w.lengthAdvantage && snakes.length === 2) {
+    const gap = snakes[0].body.length - snakes[1].body.length;
+    const capped = Math.max(-8, Math.min(8, gap));
+    lengthAdvantage = w.lengthAdvantage * (capped + (w.catchup ? 0.4 * (gap - capped) : 0));
+  }
   return values[0] - opponent + pressure + lengthAdvantage;
 }
 
@@ -312,7 +331,9 @@ export function chooseMove(state, {
   const context = {
     clock, maxNodes, w, prune, nodes: 0, deadline: start + milliseconds, id,
     queue: new Int16Array(field.size),
-    distances: snakes.map(() => new Int16Array(field.size))
+    distances: snakes.map(() => new Int16Array(field.size)),
+    release: w.tailTravel ? new Int16Array(field.size) : undefined,
+    escapeDistances: w.tailTravel ? new Int16Array(field.size) : undefined
   };
   const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : (w.fallbackFood ?? 2);
   let best = candidates[0];
