@@ -6,6 +6,10 @@ import { createBotServer } from '../src/server.mjs';
 import { profiles } from '../src/profiles.mjs';
 
 const cli = process.argv[2] ?? 'battlesnake';
+const seedStart = Number(process.argv[3] ?? 9100);
+if (!Number.isSafeInteger(seedStart) || seedStart < 0 || seedStart > 2147483524) {
+  throw new Error('Provide a non-negative integer seed no greater than 2147483524');
+}
 const run = promisify(execFile);
 await run(cli, ['play', '--help']);
 async function series(candidate, firstSeed, pairs) {
@@ -46,14 +50,14 @@ async function series(candidate, firstSeed, pairs) {
   }
 }
 const qualifying = [];
-for (const candidate of candidates) qualifying.push(await series(candidate, 9100, 12));
+for (const candidate of candidates) qualifying.push(await series(candidate, seedStart, 12));
 qualifying.sort((a, b) => b.score - a.score || Number(b.candidate === 'baseline') -
   Number(a.candidate === 'baseline') || a.meanMs - b.meanMs);
 const winner = qualifying[0].candidate;
 let selected = 'baseline';
 if (winner !== selected) {
-  const control = await series('baseline', 9200, 24);
-  const check = await series(winner, 9200, 24);
+  const control = await series('baseline', seedStart + 100, 24);
+  const check = await series(winner, seedStart + 100, 24);
   if ((check.score - control.score) / check.games >= 0.05 && check.personal > 0) selected = winner;
 }
 console.log(JSON.stringify({ selected }));

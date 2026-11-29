@@ -159,8 +159,16 @@ function evaluate(state, context) {
       return w.territory * (feature.territory - parity) + mobility;
     }
     const urgency = 1 + Math.max(0, 50 - health) * 0.085;
+    let crowding = 0;
+    if (w.escapeSpace) {
+      const shortfall = Math.max(0, Math.min(body.length, 24) - feature.space);
+      const tailDistance = distances[i][body.at(-1)];
+      // A reachable tail can let the snake follow itself out of a small pocket.
+      const canFollowTail = tailDistance > 0 && tailDistance < body.length;
+      crowding = shortfall * w.escapeSpace * (canFollowTail ? 0.35 : 1);
+    }
     return w.territory * feature.territory + w.length * Math.min(body.length, 25) +
-      mobility + health * 0.12 - w.food * urgency * feature.foodDistance;
+      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding;
   });
   const opponent = values.length > 1 ? Math.max(...values.slice(1)) : 0;
   // Reward positions that leave an opponent with fewer exits.

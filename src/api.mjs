@@ -14,7 +14,10 @@ export function move(request, options = {}) {
   };
 }
 
-export const candidates = ['baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768'];
+export const candidates = [
+  'baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768',
+  'escape384', 'escape-press384'
+];
 
 export function profileMetadata(id, candidate = 'baseline') {
   const profile = profiles[id];
@@ -28,7 +31,12 @@ export function profileMove(payload, id, candidate = 'baseline', clock) {
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
   const active = duel && id === 'piton' ? candidate : 'baseline';
-  return move(payload, { ...search, w: profiles[id].weights, clock,
-    avoidOpeningDraw: duel && id === 'piton', safeRoot: active.includes('safe'),
-    riskNodes: active.includes('risk') ? Number(active.slice(-3)) : 0 });
+  const escape = active.startsWith('escape');
+  const baseWeights = profiles[id].weights;
+  const w = escape
+    ? { ...baseWeights, escapeSpace: 6, pressure: active === 'escape-press384' ? 5 : 0 }
+    : baseWeights;
+  return move(payload, { ...search, w, clock,
+    avoidOpeningDraw: duel && id === 'piton', safeRoot: escape || active.includes('safe'),
+    riskNodes: escape || active.includes('risk') ? Number(active.slice(-3)) : 0 });
 }
