@@ -9,7 +9,7 @@ const profiles = {
   sandbox: { milliseconds: 14, maxNodes: 800 }
 };
 
-export function createBotServer({ profile = 'hosted', candidate = 'baseline', onEnd, policy, w, onMove, fixed = false } = {}) {
+export function createBotServer({ profile = 'hosted', candidate = 'baseline', duelTuning, onEnd, policy, w, onMove, fixed = false } = {}) {
   const options = profiles[profile];
   if (!candidates.includes(candidate)) throw new Error('Unknown duel candidate');
   if (!options && profile !== 'hosted') throw new Error(`Unknown search profile: ${profile}`);
@@ -53,7 +53,10 @@ export function createBotServer({ profile = 'hosted', candidate = 'baseline', on
         return respond(200, {});
       }
       const started = performance.now();
-      const result = hosted ? profileMove(body, id, candidate, fixed ? () => 0 : undefined) : move(body, { ...options, policy, w, clock: fixed ? () => 0 : undefined });
+      const clock = fixed ? () => 0 : undefined;
+      const result = hosted
+        ? profileMove(body, id, candidate, clock, duelTuning)
+        : move(body, { ...options, policy, w, clock });
       respond(200, result);
       onMove?.({ ...event, milliseconds: performance.now() - started });
     } catch (error) {

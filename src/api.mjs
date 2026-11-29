@@ -26,10 +26,13 @@ export function profileMetadata(id, candidate = 'baseline') {
     version: id === 'piton' && candidate !== 'baseline' ? `${version}-${candidate}` : version };
 }
 
-export function profileMove(payload, id, candidate = 'baseline', clock) {
+export function profileMove(payload, id, candidate = 'baseline', clock, duelTuning) {
   const duel = (id === 'piton' || id === 'hunt') && payload.board.snakes.length === 2 &&
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
+  if (duel && id === 'piton' && duelTuning) {
+    return move(payload, { ...search, ...duelTuning, clock, avoidOpeningDraw: true });
+  }
   const active = duel && id === 'piton' ? candidate : 'baseline';
   const escape = active.startsWith('escape');
   const baseWeights = profiles[id].weights;
