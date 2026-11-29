@@ -175,7 +175,10 @@ function evaluate(state, context) {
   const pressure = w.pressure
     ? w.pressure * Math.max(0, ...features.slice(1).map(feature => 3 - feature.mobility))
     : 0;
-  return values[0] - opponent + pressure;
+  const lengthAdvantage = w.lengthAdvantage && snakes.length === 2
+    ? w.lengthAdvantage * Math.max(-8, Math.min(8, snakes[0].body.length - snakes[1].body.length))
+    : 0;
+  return values[0] - opponent + pressure + lengthAdvantage;
 }
 
 function moveOptions(state, snake, blocked) {
