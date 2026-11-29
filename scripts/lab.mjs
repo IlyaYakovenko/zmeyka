@@ -184,7 +184,7 @@ function benchmarkPosition(seed, rules, count, phase, profile) {
 
 async function benchmark(url, duelsOnly = false) {
   const profile = process.env.SEARCH_PROFILE ?? 'local';
-  const server = url ? null : createBotServer({ profile }).listen(0, '127.0.0.1');
+  const server = url ? null : createBotServer({ profile, candidate: process.env.DUEL_CANDIDATE }).listen(0, '127.0.0.1');
   if (server) await once(server, 'listening');
   const target = (url ?? `http://127.0.0.1:${server.address().port}`).replace(/\/$/, '');
   const render = mode === 'bench-render';

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/deploy-render.yml']
+    paths: ['.github/workflows/deploy-render.yml', 'Dockerfile', 'render.yaml', 'src/**']
 permissions:
   contents: read
 concurrency: piton-render
@@ -64,7 +64,7 @@ jobs:
           } else {
             ({ service } = await api('/services', {
               type: 'web_service', name: 'zmeyka', ownerId, repo, branch: 'main',
-              autoDeployTrigger: 'commit',
+              autoDeployTrigger: 'off',
               serviceDetails: { runtime: 'docker', plan: 'free', region: 'frankfurt', healthCheckPath: '/health' }
             }));
           }
@@ -79,9 +79,25 @@ jobs:
           RENDER_URL: ${{ steps.render.outputs.url }}
         run: |
           curl --fail --silent --show-error --retry 25 --retry-delay 10 --retry-all-errors --max-time 15 "$RENDER_URL/health"
+          expected=$(node --input-type=module - <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { profileMetadata } from './src/api.mjs';
+          const candidate = readFileSync('Dockerfile', 'utf8').match(/\bDUEL_CANDIDATE=([\w-]+)/)?.[1];
+          console.log(profileMetadata('piton', candidate).version);
+          JS
+          )
+          verified=false
+          for attempt in {1..24}; do
+            if curl --fail --silent --show-error --max-time 10 "$RENDER_URL/piton/" |
+              jq -e --arg expected "$expected" '.version == $expected'; then
+              verified=true
+              break
+            fi
+            sleep 10
+          done
+          test "$verified" = true
           for profile in piton hunt control press; do
             curl --fail --silent --show-error --max-time 10 "$RENDER_URL/$profile/" | jq -e '.apiversion == "1"'
             echo "Arena base URL: $RENDER_URL/$profile"
           done
           node scripts/lab.mjs bench-render "$RENDER_URL"
-
