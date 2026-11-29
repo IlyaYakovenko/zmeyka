@@ -1,7 +1,7 @@
 name: Duel selection
 on:
   push:
-    branches: [piton-hillclimb]
+    branches: [piton-next-challenge]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,4 +20,4 @@ jobs:
           go-version: '1.23'
           cache: false
       - run: go install github.com/BattlesnakeOfficial/rules/cli/battlesnake@v1.2.3
-      - run: node scripts/selection.mjs "$(go env GOPATH)/bin/battlesnake" 9700 hillclimb
+      - run: node scripts/selection.mjs "$(go env GOPATH)/bin/battlesnake" 10000 challenge

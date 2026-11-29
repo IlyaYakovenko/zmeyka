@@ -19,7 +19,7 @@ export const candidates = [
   'escape384', 'escape-press384', 'hillclimb'
 ];
 
-const hillclimbDuel = {
+export const hillclimbDuel = {
   w: { ...profiles.piton.weights, escapeSpace: 3, pressure: 3, lengthAdvantage: 3 },
   safeRoot: true,
   riskNodes: 384
