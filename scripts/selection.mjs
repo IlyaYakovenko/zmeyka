@@ -7,8 +7,13 @@ import { profiles } from '../src/profiles.mjs';
 
 const cli = process.argv[2] ?? 'battlesnake';
 const seedStart = Number(process.argv[3] ?? 9100);
+const finalists = process.argv.slice(4);
 if (!Number.isSafeInteger(seedStart) || seedStart < 0 || seedStart > 2147483524) {
   throw new Error('Provide a non-negative integer seed no greater than 2147483524');
+}
+if (new Set(finalists).size !== finalists.length ||
+    finalists.some(candidate => candidate === 'baseline' || !candidates.includes(candidate))) {
+  throw new Error('Provide distinct, known candidates for direct confirmation');
 }
 const run = promisify(execFile);
 await run(cli, ['play', '--help']);
@@ -49,15 +54,29 @@ async function series(candidate, firstSeed, pairs) {
     await Promise.all(servers.map(s => new Promise(resolve => s.close(resolve))));
   }
 }
-const qualifying = [];
-for (const candidate of candidates) qualifying.push(await series(candidate, seedStart, 12));
-qualifying.sort((a, b) => b.score - a.score || Number(b.candidate === 'baseline') -
-  Number(a.candidate === 'baseline') || a.meanMs - b.meanMs);
-const winner = qualifying[0].candidate;
-let selected = 'baseline';
-if (winner !== selected) {
-  const control = await series('baseline', seedStart + 100, 24);
-  const check = await series(winner, seedStart + 100, 24);
-  if ((check.score - control.score) / check.games >= 0.05 && check.personal > 0) selected = winner;
+function order(a, b) {
+  return b.score - a.score || Number(b.candidate === 'baseline') -
+    Number(a.candidate === 'baseline') || a.meanMs - b.meanMs;
+}
+
+async function confirm(names, firstSeed) {
+  if (!names.length) return 'baseline';
+  const control = await series('baseline', firstSeed, 24);
+  const passed = [];
+  for (const name of names) {
+    const check = await series(name, firstSeed, 24);
+    if ((check.score - control.score) / check.games >= 0.05 && check.personal > 0) passed.push(check);
+  }
+  return passed.sort(order)[0]?.candidate ?? 'baseline';
+}
+
+let selected;
+if (finalists.length) {
+  selected = await confirm(finalists, seedStart);
+} else {
+  const qualifying = [];
+  for (const candidate of candidates) qualifying.push(await series(candidate, seedStart, 12));
+  const winner = qualifying.sort(order)[0].candidate;
+  selected = await confirm(winner === 'baseline' ? [] : [winner], seedStart + 100);
 }
 console.log(JSON.stringify({ selected }));
