@@ -159,8 +159,16 @@ function evaluate(state, context) {
       return w.territory * (feature.territory - parity) + mobility;
     }
     const urgency = 1 + Math.max(0, 50 - health) * 0.085;
+    let crowding = 0;
+    if (w.escapeSpace) {
+      const shortfall = Math.max(0, Math.min(body.length, 24) - feature.space);
+      const tailDistance = distances[i][body.at(-1)];
+      // A reachable tail can let the snake follow itself out of a small pocket.
+      const canFollowTail = tailDistance > 0 && tailDistance < body.length;
+      crowding = shortfall * w.escapeSpace * (canFollowTail ? 0.35 : 1);
+    }
     return w.territory * feature.territory + w.length * Math.min(body.length, 25) +
-      mobility + health * 0.12 - w.food * urgency * feature.foodDistance;
+      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding;
   });
   const opponent = values.length > 1 ? Math.max(...values.slice(1)) : 0;
   // Reward positions that leave an opponent with fewer exits.
@@ -254,7 +262,7 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
 
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
-  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, onSearch
+  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
@@ -263,6 +271,28 @@ export function chooseMove(state, {
   let candidates = options[0].length ? options[0] : [0, 1, 2, 3];
   const blocked = occupancy(state, !field.constrictor);
   const id = snakes[0].id;
+  if ((safeRoot || riskNodes) && snakes.length === 2) {
+    const safe = [];
+    const narrow = new Set();
+    for (const dir of candidates) {
+      let survives = true;
+      let wins = true;
+      for (const joint of replies(state, options, dir)) {
+        const next = advance(state, joint);
+        const alive = next.snakes[0]?.id === id;
+        survives &&= alive;
+        wins &&= alive && next.snakes.length === 1;
+        if (riskNodes && alive && next.snakes.length === 2 && legalMoves(next)[0].length <= 1) narrow.add(dir);
+      }
+      if (safeRoot && wins) return moves[dir];
+      if (survives) safe.push(dir);
+    }
+    if (safeRoot && safe.length) candidates = safe;
+    if (candidates.length > 1 && candidates.some(dir => narrow.has(dir))) {
+      maxNodes = Math.max(maxNodes, riskNodes);
+      maxDepth = Math.max(maxDepth, 8);
+    }
+  }
   if (avoidOpeningDraw && snakes.length === 2 && snakes[0].body.length <= 5 && snakes[0].health >= 70 &&
       snakes[0].body.length === snakes[1].body.length) {
     const head = snakes[0].body[0] * 4;

@@ -187,15 +187,17 @@ async function benchmark(url, duelsOnly = false) {
   const server = url ? null : createBotServer({ profile }).listen(0, '127.0.0.1');
   if (server) await once(server, 'listening');
   const target = (url ?? `http://127.0.0.1:${server.address().port}`).replace(/\/$/, '');
+  const render = mode === 'bench-render';
   const samples = [];
   try {
-    for (let batch = 0; batch < (url ? 40 : 100); batch++) {
+    for (let batch = 0; batch < (url && !render ? 40 : 100); batch++) {
       const modes = duelsOnly ? Array(4).fill('standard') : ['standard', 'standard', 'royale', 'constrictor'];
       await Promise.all(modes.map(async (rules, i) => {
         const seed = duelsOnly ? (batch + 15) * 997 + i * 89 : batch + 15;
-        const request = benchmarkPosition(seed, rules, duelsOnly || i === 0 ? 2 : 4, batch % 3, profile);
+        const id = render ? Object.keys(profiles)[(batch + i) % 4] : profile;
+        const request = benchmarkPosition(seed, rules, duelsOnly || i === 0 ? 2 : 4, batch % 3, id);
         const start = performance.now();
-        const response = await fetch(target + '/move', {
+        const response = await fetch(target + (render ? '/' + id : '') + '/move', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify(request), signal: AbortSignal.timeout(2000)
         });
@@ -214,13 +216,13 @@ async function benchmark(url, duelsOnly = false) {
   const percentile = p => samples[Math.ceil(p * samples.length) - 1].toFixed(1);
   console.log(JSON.stringify({ target: url ? 'remote' : profile, duelsOnly, samples: samples.length, p50: percentile(0.5),
     p99: percentile(0.99), max: percentile(1) }));
-  if (samples.at(-1) >= 500 || samples[Math.ceil(0.99 * samples.length) - 1] >= 300) process.exitCode = 1;
+  if (samples.at(-1) >= 500 || samples[Math.ceil(0.99 * samples.length) - 1] >= (render ? 350 : 300)) process.exitCode = 1;
 }
 
 if (mode === 'tune') tune();
 else if (mode === 'tournament') tournament();
 else if (mode === 'duel-search') compareDuelSearch();
-else if (mode === 'bench') await benchmark(process.argv[3]);
+else if (mode === 'bench' || mode === 'bench-render') await benchmark(process.argv[3]);
 else if (mode === 'bench-duels') await benchmark(process.argv[3], true);
 else if (mode === 'smoke') {
   const search = {};

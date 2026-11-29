@@ -181,3 +181,29 @@ test('deployed profiles use distinct metadata and their configured search policy
   }
   assert.equal(colors.size, 4);
 });
+
+test('Render profile endpoints match Worker metadata and baseline moves', async t => {
+  const server = createBotServer({ fixed: true }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const payload = request([snake('a', [[1,1],[1,0],[2,0],[3,0]]), snake('b', [[0,0],[1,0],[1,0]])]);
+  for (const id of Object.keys(profiles)) {
+    for (const path of ['/', '/move', '/start', '/end']) {
+      const init = path === '/' ? {} : { method: 'POST', body: JSON.stringify(payload) };
+      const actual = await fetch(base + '/' + id + path, init);
+      const expected = await worker.fetch(new Request('https://example.com' + path, init), { BOT_PROFILE: id });
+      assert.equal(actual.status, 200);
+      assert.deepEqual(await actual.json(), await expected.json());
+    }
+  }
+  assert.equal((await fetch(base + '/missing/move')).status, 404);
+});
+
+test('safe candidate retains its only guaranteed exit on an exhausted budget', () => {
+  const a = snake('a', [[5,6],[5,7],[5,8]]);
+  const b = snake('b', [[6,5],[7,5],[8,5]]);
+  const payload = request([a,b], { food: [[5,5]] });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  assert.equal(chooseMove(readState(payload), { milliseconds: 0, safeRoot: true }), 'left');
+});

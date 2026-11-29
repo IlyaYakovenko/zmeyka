@@ -1,0 +1,23 @@
+name: Duel selection
+on:
+  push:
+    branches: [render-duel-selection]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - run: go install github.com/BattlesnakeOfficial/rules/cli/battlesnake@v1.2.3
+      - run: node scripts/selection.mjs "$(go env GOPATH)/bin/battlesnake" 9300
