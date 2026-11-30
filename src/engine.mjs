@@ -103,16 +103,17 @@ function canArrive(release, rival, cell, step, winsTie) {
     (!rival || rival[cell] < 0 || rival[cell] > step || (winsTie && rival[cell] === step));
 }
 
-function arrivalDistances(field, snake, release, queue, distances, rival, winsTie) {
+function arrivalDistances(field, snake, release, queue, distances, rival, winsTie, start) {
   distances.fill(-1);
-  const head = snake.body[0];
-  distances[head] = 0;
+  const head = start?.cell ?? snake.body[0];
+  const limit = start?.limit ?? snake.health;
+  distances[head] = start?.step ?? 0;
   queue[0] = head;
   let written = 1;
   for (let read = 0; read < written; read++) {
     const cell = queue[read];
     const step = distances[cell] + 1;
-    if (step >= snake.health) continue;
+    if (step >= limit) continue;
     for (let dir = 0; dir < 4; dir++) {
       const next = field.neighbors[cell * 4 + dir];
       if (distances[next] >= 0 || !canArrive(release, rival, next, step, winsTie)) continue;
@@ -121,6 +122,56 @@ function arrivalDistances(field, snake, release, queue, distances, rival, winsTi
     }
   }
   return written;
+}
+
+function projectedExits(field, release, rival, cell, step, winsTie) {
+  let exits = 0;
+  for (let dir = 0; dir < 4; dir++) {
+    if (canArrive(release, rival, field.neighbors[cell * 4 + dir], step, winsTie)) exits++;
+  }
+  return exits;
+}
+
+function foodChainValue(state, context, snake, rival, winsTieAfterGrowth, first) {
+  const { field, food } = state;
+  const { routes, release, afterFoodRelease, afterFoodRoutes, queue, w } = context;
+  const firstStep = routes[first];
+  if (firstStep < 1 || firstStep > 8) return 0;
+  afterFoodRelease.set(release);
+  const length = snake.body.length;
+  for (let i = 0; i < length - firstStep; i++) {
+    const cell = snake.body[i];
+    afterFoodRelease[cell] = Math.max(afterFoodRelease[cell], length - i + 1);
+  }
+  // Reconstruct one admissible shortest path and keep its body on the board
+  // until each segment can clear. An intermediate food would change that body.
+  let cell = first;
+  for (let step = firstStep; step > 0; step--) {
+    if (cell !== first && food.includes(cell)) return 0;
+    if (step + length > firstStep) {
+      afterFoodRelease[cell] = Math.max(afterFoodRelease[cell], step + length + 1);
+    }
+    let previous = -1;
+    for (let dir = 0; dir < 4; dir++) {
+      const adjacent = field.neighbors[cell * 4 + dir];
+      if (routes[adjacent] === step - 1) {
+        previous = adjacent;
+        break;
+      }
+    }
+    if (previous < 0) return 0;
+    cell = previous;
+  }
+  arrivalDistances(field, snake, afterFoodRelease, queue, afterFoodRoutes, rival, winsTieAfterGrowth,
+    { cell: first, step: firstStep, limit: firstStep + 9 });
+  let total = 16;
+  for (const target of food) {
+    if (target === first) continue;
+    const step = afterFoodRoutes[target];
+    if (step <= firstStep || step >= total) continue;
+    if (projectedExits(field, afterFoodRelease, rival, target, step + 1, winsTieAfterGrowth) >= 2) total = step;
+  }
+  return w.foodChain * (16 - total);
 }
 
 function projectedTerritory(state, context, features) {
@@ -155,17 +206,20 @@ function projectedTerritory(state, context, features) {
       territory = Math.min(territory, area);
       if (food.length && snake.health > 20) {
         let nearest = 20;
+        let first = -1;
         for (const cell of food) {
           const step = routes[cell];
           if (step < 0 || step >= nearest) continue;
-          let exits = 0;
-          for (let dir = 0; dir < 4; dir++) {
-            const next = field.neighbors[cell * 4 + dir];
-            if (canArrive(release, rival, next, step + 1, winsTie)) exits++;
+          if (projectedExits(field, release, rival, cell, step + 1, winsTie) >= 2) {
+            nearest = step;
+            first = cell;
           }
-          if (exits >= 2) nearest = step;
         }
         feature.foodDistance += w.arrivalBlend * (nearest - feature.foodDistance);
+        if (w.foodChain && first >= 0 && food.length > 1) {
+          feature.foodChain = foodChainValue(state, context, snake, rival,
+            snake.body.length + 1 > snakes[1 - i].body.length, first);
+        }
       }
     }
     feature.territory += w.arrivalBlend * (territory - feature.territory);
@@ -243,7 +297,8 @@ function evaluate(state, context) {
       crowding = shortfall * w.escapeSpace * (canFollowTail ? 0.35 : 1);
     }
     return w.territory * feature.territory + w.length * Math.min(body.length, 25) +
-      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding;
+      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding +
+      (feature.foodChain ?? 0);
   });
   const opponent = values.length > 1 ? Math.max(...values.slice(1)) : 0;
   // Reward positions that leave an opponent with fewer exits.
@@ -390,7 +445,9 @@ export function chooseMove(state, {
     distances: snakes.map(() => new Int16Array(field.size)),
     arrivals: w.arrivalBlend ? [new Int16Array(field.size), new Int16Array(field.size)] : null,
     release: w.arrivalBlend ? new Uint16Array(field.size) : null,
-    routes: w.safeRoutes ? new Int16Array(field.size) : null
+    routes: w.safeRoutes ? new Int16Array(field.size) : null,
+    afterFoodRelease: w.foodChain ? new Uint16Array(field.size) : null,
+    afterFoodRoutes: w.foodChain ? new Int16Array(field.size) : null
   };
   const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : (w.fallbackFood ?? 2);
   let best = candidates[0];
