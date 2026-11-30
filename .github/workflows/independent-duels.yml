@@ -44,4 +44,4 @@ jobs:
               exit 1
             fi
           done
-          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20800 8 time-catchup
+          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 21100 24 time-catchup

@@ -22,4 +22,4 @@ jobs:
       - run: go install github.com/BattlesnakeOfficial/rules/cli/battlesnake@v1.2.3
       - env:
           PITON_DUEL_CONTROL: time-routes
-        run: node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20900 8 time-catchup
+        run: node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 21200 24 time-catchup
