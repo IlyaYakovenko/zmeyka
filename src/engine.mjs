@@ -223,6 +223,29 @@ function legalMoves(state) {
   return state.snakes.map(snake => moveOptions(state, snake, open));
 }
 
+function canForceLoss(state, options, move, depth, probe) {
+  for (const joint of replies(state, options, move)) {
+    if (probe.nodes-- === 0 || probe.clock() >= probe.deadline) return null;
+    const next = advance(state, joint);
+    if (next.snakes.length === 0) continue;
+    if (next.snakes[0].id !== probe.id) return true;
+    if (next.snakes.length === 1 || depth === 1) continue;
+    const nextOptions = legalMoves(next);
+    const directions = nextOptions[0].length ? nextOptions[0] : [0, 1, 2, 3];
+    let allLose = true;
+    for (const direction of directions) {
+      const loss = canForceLoss(next, nextOptions, direction, depth - 1, probe);
+      if (loss === null) return null;
+      if (!loss) {
+        allLose = false;
+        break;
+      }
+    }
+    if (allLose) return true;
+  }
+  return false;
+}
+
 function search(state, depth, context, previousMove, minimum = -Infinity, rootMoves) {
   const { id, deadline, clock, maxNodes, prune } = context;
   const options = legalMoves(state);
@@ -265,7 +288,8 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
 
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
-  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0, onSearch
+  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0,
+  terminalCheck = false, terminalMilliseconds = 0, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
@@ -274,21 +298,26 @@ export function chooseMove(state, {
   let candidates = options[0].length ? options[0] : [0, 1, 2, 3];
   const blocked = occupancy(state, !field.constrictor);
   const id = snakes[0].id;
+  const checkTerminal = terminalCheck && snakes.length === 2 && snakes[0].body.length >= 12;
+  const drawingMoves = [];
+  const narrow = new Set();
   if ((safeRoot || riskNodes) && snakes.length === 2) {
     const safe = [];
-    const narrow = new Set();
     for (const dir of candidates) {
       let survives = true;
       let wins = true;
+      let cannotLose = true;
       for (const joint of replies(state, options, dir)) {
         const next = advance(state, joint);
         const alive = next.snakes[0]?.id === id;
         survives &&= alive;
         wins &&= alive && next.snakes.length === 1;
+        if (checkTerminal) cannotLose &&= alive || next.snakes.length === 0;
         if (riskNodes && alive && next.snakes.length === 2 && legalMoves(next)[0].length <= 1) narrow.add(dir);
       }
       if (safeRoot && wins) return moves[dir];
       if (survives) safe.push(dir);
+      else if (checkTerminal && cannotLose) drawingMoves.push(dir);
     }
     if (safeRoot && safe.length) candidates = safe;
     if (candidates.length > 1 && candidates.some(dir => narrow.has(dir))) {
@@ -345,6 +374,28 @@ export function chooseMove(state, {
       best = result.move;
       completed = depth;
       if (result.score >= win) break;
+    }
+  }
+  const closeLengthDeficit = checkTerminal && terminalMilliseconds > 0 && candidates.length > 1 &&
+    snakes[0].body.length < snakes[1].body.length &&
+    Math.abs(snakes[0].body[0] % field.width - snakes[1].body[0] % field.width) +
+    Math.abs(Math.floor(snakes[0].body[0] / field.width) - Math.floor(snakes[1].body[0] / field.width)) <= 2;
+  if (checkTerminal && (closeLengthDeficit || narrow.has(best) || drawingMoves.length)) {
+    const alternatives = new Set([...candidates, ...drawingMoves]);
+    alternatives.delete(best);
+    // Consider a draw only when the chosen move can be forced to lose.
+    const depth = closeLengthDeficit ? 10 : 5;
+    const probe = { id, clock, deadline: closeLengthDeficit ? start + terminalMilliseconds : context.deadline,
+      nodes: closeLengthDeficit ? 16000 : 1024 };
+    if (alternatives.size && canForceLoss(state, options, best, depth, probe) === true) {
+      for (const direction of alternatives) {
+        const loss = canForceLoss(state, options, direction, depth, probe);
+        if (loss === null) break;
+        if (loss === false) {
+          best = direction;
+          break;
+        }
+      }
     }
   }
   onSearch?.({ nodes: context.nodes, depth: completed, milliseconds: clock() - start });

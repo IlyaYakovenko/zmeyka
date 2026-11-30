@@ -4,7 +4,35 @@ import { once } from 'node:events';
 import { advance, chooseMove, moves, readState } from '../src/engine.mjs';
 import { createBotServer } from '../src/server.mjs';
 import worker from '../src/worker.mjs';
+import { profileMove } from '../src/api.mjs';
 import { duelSearch, duelSearchFor, hostedSearch, profiles } from '../src/profiles.mjs';
+
+test('PITON escapes the late RREEMMII corridor by checking ten turns ahead', () => {
+  // Arena replay 24f13661-d74a-4bf6-a9bf-87608d630d84, turn 374.
+  const you = snake('piton', [
+    [2, 8], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7], [7, 7], [7, 8], [7, 9], [8, 9],
+    [8, 8], [9, 8], [10, 8], [10, 9], [10, 10], [9, 10], [8, 10], [7, 10], [6, 10], [5, 10],
+    [4, 10], [3, 10], [2, 10], [1, 10], [0, 10], [0, 9], [0, 8], [0, 7], [1, 7]
+  ], 84);
+  const rival = snake('rival', [
+    [2, 6], [3, 6], [4, 6], [5, 6], [6, 6], [7, 6], [7, 5], [6, 5], [6, 4], [6, 3],
+    [7, 3], [7, 4], [8, 4], [8, 3], [9, 3], [9, 2], [9, 1], [8, 1], [8, 2], [7, 2],
+    [6, 2], [5, 2], [5, 3], [5, 4], [5, 5], [4, 5], [4, 4], [4, 3], [4, 2], [3, 2],
+    [3, 3], [2, 3], [2, 4]
+  ], 83);
+  const payload = request([you, rival], {
+    map: 'standard', food: [[0, 3], [10, 4], [7, 0], [10, 2], [8, 0], [2, 2], [3, 0], [9, 0]]
+  });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  payload.turn = 374;
+  const clock = () => 0;
+  assert.equal(profileMove(payload, 'piton', 'hillclimb', clock).move, 'right');
+  assert.equal(profileMove(payload, 'piton', 'terminal-check', clock).move, 'right');
+  assert.equal(profileMove(payload, 'piton', 'terminal-extended', clock).move, 'left');
+  payload.game.timeout = 100;
+  assert.equal(profileMove(payload, 'piton', 'terminal-extended', clock).move,
+    profileMove(payload, 'piton', 'hillclimb', clock).move);
+});
 
 const point = ([x, y]) => ({ x, y });
 const snake = (id, body, health = 100) => ({ id, body: body.map(point), health });

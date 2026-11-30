@@ -7,16 +7,18 @@ export const metadata = {
 
 export function move(request, options = {}) {
   const timeout = request.game.timeout ?? 500;
+  const budget = Math.max(0, timeout - 100);
   return {
     move: chooseMove(readState(request), {
-      ...options, milliseconds: Math.min(options.milliseconds ?? 18, Math.max(0, timeout - 100))
+      ...options, milliseconds: Math.min(options.milliseconds ?? 18, budget),
+      terminalMilliseconds: Math.min(options.terminalMilliseconds ?? 0, budget)
     })
   };
 }
 
 export const candidates = [
   'baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768',
-  'escape384', 'escape-press384', 'hillclimb'
+  'escape384', 'escape-press384', 'hillclimb', 'terminal-check', 'terminal-extended'
 ];
 
 const hillclimbDuel = {
@@ -27,6 +29,12 @@ const hillclimbDuel = {
 
 export function profileMetadata(id, candidate = 'baseline') {
   const profile = profiles[id];
+  if (id === 'piton' && candidate === 'terminal-check') {
+    return { ...metadata, version: '1.2.1-terminal-check' };
+  }
+  if (id === 'piton' && candidate === 'terminal-extended') {
+    return { ...metadata, version: '1.2.1-terminal-extended' };
+  }
   if (id === 'piton' && candidate === 'hillclimb') {
     return { ...metadata, version: '1.2.0-hillclimb' };
   }
@@ -39,9 +47,13 @@ export function profileMove(payload, id, candidate = 'baseline', clock, duelTuni
   const duel = (id === 'piton' || id === 'hunt') && payload.board.snakes.length === 2 &&
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
-  const tuning = duelTuning ?? (candidate === 'hillclimb' ? hillclimbDuel : undefined);
+  const terminal = candidate === 'terminal-check' || candidate === 'terminal-extended';
+  const terminalCheck = terminal && payload.board.width === 11 &&
+    payload.board.height === 11 && (!payload.game.map || payload.game.map === 'standard');
+  const tuning = duelTuning ?? (candidate === 'hillclimb' || terminal ? hillclimbDuel : undefined);
   if (duel && id === 'piton' && tuning) {
-    return move(payload, { ...search, ...tuning, clock, avoidOpeningDraw: true });
+    return move(payload, { ...search, ...tuning, clock, avoidOpeningDraw: true, terminalCheck,
+      terminalMilliseconds: candidate === 'terminal-extended' && terminalCheck ? 50 : 0 });
   }
   const active = duel && id === 'piton' ? candidate : 'baseline';
   const escape = active.startsWith('escape');
