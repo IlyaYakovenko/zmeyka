@@ -4,7 +4,26 @@ import { once } from 'node:events';
 import { advance, chooseMove, moves, readState } from '../src/engine.mjs';
 import { createBotServer } from '../src/server.mjs';
 import worker from '../src/worker.mjs';
+import { profileMove } from '../src/api.mjs';
 import { duelSearch, duelSearchFor, hostedSearch, profiles } from '../src/profiles.mjs';
+
+test('time-routes applies only to PITON on a standard 11-by-11 duel board', () => {
+  // Arena game da47150f-2043-4c52-92b7-4dcb39859f07, turn 5.
+  const you = snake('piton', [[6, 3], [6, 4], [6, 5]], 95);
+  const rival = snake('rival', [[5, 4], [5, 5], [5, 6], [5, 7]], 99);
+  const payload = request([you, rival], { map: 'standard', food: [[10, 4], [6, 10], [5, 1]] });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  payload.turn = 5;
+  const clock = () => 0;
+  assert.equal(profileMove(payload, 'piton', 'hillclimb', clock).move, 'down');
+  assert.equal(profileMove(payload, 'piton', 'time-routes', clock).move, 'right');
+  for (const id of ['hunt', 'control', 'press']) {
+    assert.deepEqual(profileMove(payload, id, 'time-routes', clock), profileMove(payload, id, 'hillclimb', clock));
+  }
+  payload.game.map = 'wrapped';
+  assert.deepEqual(profileMove(payload, 'piton', 'time-routes', clock),
+    profileMove(payload, 'piton', 'hillclimb', clock));
+});
 
 const point = ([x, y]) => ({ x, y });
 const snake = (id, body, health = 100) => ({ id, body: body.map(point), health });

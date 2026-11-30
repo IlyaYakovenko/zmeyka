@@ -98,6 +98,80 @@ function distance(field, head, blocked, queue, distances, health) {
   return mobility;
 }
 
+function canArrive(release, rival, cell, step, winsTie) {
+  return cell >= 0 && release[cell] <= step &&
+    (!rival || rival[cell] < 0 || rival[cell] > step || (winsTie && rival[cell] === step));
+}
+
+function arrivalDistances(field, snake, release, queue, distances, rival, winsTie) {
+  distances.fill(-1);
+  const head = snake.body[0];
+  distances[head] = 0;
+  queue[0] = head;
+  let written = 1;
+  for (let read = 0; read < written; read++) {
+    const cell = queue[read];
+    const step = distances[cell] + 1;
+    if (step >= snake.health) continue;
+    for (let dir = 0; dir < 4; dir++) {
+      const next = field.neighbors[cell * 4 + dir];
+      if (distances[next] >= 0 || !canArrive(release, rival, next, step, winsTie)) continue;
+      distances[next] = step;
+      queue[written++] = next;
+    }
+  }
+  return written;
+}
+
+function projectedTerritory(state, context, features) {
+  const { field, snakes, food } = state;
+  const { arrivals, release, routes, queue, w } = context;
+  release.fill(0);
+  for (const { body } of snakes) {
+    for (let index = 0; index < body.length; index++) {
+      const cell = body[index];
+      release[cell] = Math.max(release[cell], body.length - index);
+    }
+  }
+  for (let i = 0; i < snakes.length; i++) {
+    arrivalDistances(field, snakes[i], release, queue, arrivals[i]);
+  }
+  const counts = [0, 0];
+  const gap = snakes[0].body.length - snakes[1].body.length;
+  for (let cell = 0; cell < field.size; cell++) {
+    const left = arrivals[0][cell], right = arrivals[1][cell];
+    if (left < 0 && right < 0) continue;
+    if (right < 0 || (left >= 0 && (left < right || (left === right && gap > 0)))) counts[0]++;
+    else if (left < 0 || right < left || gap < 0) counts[1]++;
+  }
+  for (let i = 0; i < snakes.length; i++) {
+    const feature = features[i];
+    let territory = counts[i];
+    if (routes) {
+      const snake = snakes[i];
+      const rival = arrivals[1 - i];
+      const winsTie = snake.body.length > snakes[1 - i].body.length;
+      const area = arrivalDistances(field, snake, release, queue, routes, rival, winsTie);
+      territory = Math.min(territory, area);
+      if (food.length && snake.health > 20) {
+        let nearest = 20;
+        for (const cell of food) {
+          const step = routes[cell];
+          if (step < 0 || step >= nearest) continue;
+          let exits = 0;
+          for (let dir = 0; dir < 4; dir++) {
+            const next = field.neighbors[cell * 4 + dir];
+            if (canArrive(release, rival, next, step + 1, winsTie)) exits++;
+          }
+          if (exits >= 2) nearest = step;
+        }
+        feature.foodDistance += w.arrivalBlend * (nearest - feature.foodDistance);
+      }
+    }
+    feature.territory += w.arrivalBlend * (territory - feature.territory);
+  }
+}
+
 function evaluate(state, context) {
   const { field, snakes, food } = state;
   const blocked = occupancy(state, !field.constrictor);
@@ -150,6 +224,7 @@ function evaluate(state, context) {
       }
     }
   }
+  if (context.arrivals && snakes.length === 2) projectedTerritory(state, context, features);
   const values = features.map((feature, i) => {
     const { body, health } = snakes[i];
     const trap = Math.max(0, Math.min(body.length + 2, 14) - feature.space);
@@ -312,7 +387,10 @@ export function chooseMove(state, {
   const context = {
     clock, maxNodes, w, prune, nodes: 0, deadline: start + milliseconds, id,
     queue: new Int16Array(field.size),
-    distances: snakes.map(() => new Int16Array(field.size))
+    distances: snakes.map(() => new Int16Array(field.size)),
+    arrivals: w.arrivalBlend ? [new Int16Array(field.size), new Int16Array(field.size)] : null,
+    release: w.arrivalBlend ? new Uint16Array(field.size) : null,
+    routes: w.safeRoutes ? new Int16Array(field.size) : null
   };
   const foodWeight = policy === 'food' ? 8 : policy === 'space' ? 0.2 : (w.fallbackFood ?? 2);
   let best = candidates[0];

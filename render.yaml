@@ -8,4 +8,4 @@ services:
       - key: SEARCH_PROFILE
         value: hosted
       - key: DUEL_CANDIDATE
-        value: hillclimb
+        value: time-routes
