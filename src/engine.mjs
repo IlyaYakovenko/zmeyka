@@ -248,6 +248,7 @@ function canForceLoss(state, options, move, depth, probe) {
 
 function search(state, depth, context, previousMove, minimum = -Infinity, rootMoves) {
   const { id, deadline, clock, maxNodes, prune } = context;
+  const balance = rootMoves ? context.rootBalance : 0;
   const options = legalMoves(state);
   const candidates = rootMoves?.slice() ?? (options[0].length ? options[0].slice() : [0, 1, 2, 3]);
   if (candidates.includes(previousMove)) {
@@ -256,7 +257,7 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
   }
   let best = { move: candidates[0], score: -Infinity, average: -Infinity };
   for (const move of candidates) {
-    const threshold = Math.max(minimum, best.score);
+    const threshold = balance ? -Infinity : Math.max(minimum, best.score);
     let score = Infinity;
     let sum = 0;
     let count = 0;
@@ -274,11 +275,14 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
         value = deeper.score;
       }
       score = Math.min(score, value);
-      sum += value;
+      sum += balance ? Math.max(-600, Math.min(600, value)) : value;
       count++;
       if (score < threshold) break;
     }
     const average = sum / count;
+    if (balance && score > -win && score < win) {
+      score += balance * Math.max(0, average - score);
+    }
     if (score > best.score || (score === best.score && average > best.average)) {
       best = { move, score, average };
     }
@@ -289,7 +293,7 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
   w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0,
-  terminalCheck = false, terminalMilliseconds = 0, onSearch
+  terminalCheck = false, terminalMilliseconds = 0, rootBalance = 0, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
@@ -339,7 +343,7 @@ export function chooseMove(state, {
     }
   }
   const context = {
-    clock, maxNodes, w, prune, nodes: 0, deadline: start + milliseconds, id,
+    clock, maxNodes, w, prune, rootBalance, nodes: 0, deadline: start + milliseconds, id,
     queue: new Int16Array(field.size),
     distances: snakes.map(() => new Int16Array(field.size))
   };

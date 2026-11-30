@@ -1,7 +1,7 @@
 name: Duel selection
 on:
   push:
-    branches: [piton-terminal-extended]
+    branches: [piton-reply-balance]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,4 +20,4 @@ jobs:
           go-version: '1.23'
           cache: false
       - run: go install github.com/BattlesnakeOfficial/rules/cli/battlesnake@v1.2.3
-      - run: node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 19500 24 terminal-extended
+      - run: node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 19800 24 reply-balance
