@@ -1,0 +1,47 @@
+name: Independent duel opponents
+on:
+  push:
+    branches: [piton-catchup-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: wrenger/snork
+          ref: 76bec0c9c76b31b209fbeb8e409bb3e4c9133eb2
+          path: out/snork
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - run: go install github.com/BattlesnakeOfficial/rules/cli/battlesnake@v1.2.3
+      - run: cargo build --release --bin server --manifest-path out/snork/Cargo.toml
+      - name: Compare PITON policies on verified paired starts
+        env:
+          PITON_DUEL_RIVALS: '{"snork-tree":"http://127.0.0.1:5001","snork-flood":"http://127.0.0.1:5002"}'
+          PITON_DUEL_CONTROL: time-routes
+        run: |
+          trap 'kill "$tree" "$flood" 2>/dev/null || true' EXIT
+          out/snork/target/release/server --host 127.0.0.1:5001 --latency 400 --config '{"Tree":{}}' > out/tree.log 2>&1 &
+          tree=$!
+          out/snork/target/release/server --host 127.0.0.1:5002 --latency 400 --config '{"Flood":{}}' > out/flood.log 2>&1 &
+          flood=$!
+          for port in 5001 5002; do
+            if ! curl -fsS --retry 10 --retry-connrefused --max-time 5 "http://127.0.0.1:$port/"; then
+              cat out/tree.log out/flood.log
+              exit 1
+            fi
+          done
+          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20800 8 time-catchup

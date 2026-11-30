@@ -16,7 +16,7 @@ export function move(request, options = {}) {
 
 export const candidates = [
   'baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768',
-  'escape384', 'escape-press384', 'hillclimb', 'time-routes'
+  'escape384', 'escape-press384', 'hillclimb', 'time-routes', 'time-catchup'
 ];
 
 const hillclimbDuel = {
@@ -26,11 +26,15 @@ const hillclimbDuel = {
 };
 
 const timeRoutesWeights = { ...hillclimbDuel.w, arrivalBlend: 0.5, safeRoutes: true };
+const catchupWeights = { ...timeRoutesWeights, catchupFood: 0.55 };
 
 export function profileMetadata(id, candidate = 'baseline') {
   const profile = profiles[id];
   if (id === 'piton' && candidate === 'time-routes') {
     return { ...metadata, version: '1.3.0-time-routes' };
+  }
+  if (id === 'piton' && candidate === 'time-catchup') {
+    return { ...metadata, version: '1.3.1-time-catchup' };
   }
   if (id === 'piton' && candidate === 'hillclimb') {
     return { ...metadata, version: '1.2.0-hillclimb' };
@@ -44,12 +48,14 @@ export function profileMove(payload, id, candidate = 'baseline', clock, duelTuni
   const duel = (id === 'piton' || id === 'hunt') && payload.board.snakes.length === 2 &&
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
-  const timeRoutes = candidate === 'time-routes';
+  const catchup = candidate === 'time-catchup';
+  const timeRoutes = candidate === 'time-routes' || catchup;
   const standardArena = payload.board.width === 11 && payload.board.height === 11 &&
     (!payload.game.map || payload.game.map === 'standard');
   const tuning = duelTuning ?? (candidate === 'hillclimb' || timeRoutes ? hillclimbDuel : undefined);
   if (duel && id === 'piton' && tuning) {
-    const w = !duelTuning && timeRoutes && standardArena ? timeRoutesWeights : tuning.w;
+    const routeWeights = catchup ? catchupWeights : timeRoutesWeights;
+    const w = !duelTuning && timeRoutes && standardArena ? routeWeights : tuning.w;
     return move(payload, { ...search, ...tuning, w, clock, avoidOpeningDraw: true });
   }
   const active = duel && id === 'piton' ? candidate : 'baseline';

@@ -166,6 +166,10 @@ function projectedTerritory(state, context, features) {
           if (exits >= 2) nearest = step;
         }
         feature.foodDistance += w.arrivalBlend * (nearest - feature.foodDistance);
+        if (w.catchupFood && !winsTie) {
+          const deficit = Math.min(6, snakes[1 - i].body.length - snake.body.length);
+          feature.catchupFood = w.catchupFood * deficit * Math.max(0, 8 - nearest);
+        }
       }
     }
     feature.territory += w.arrivalBlend * (territory - feature.territory);
@@ -243,7 +247,8 @@ function evaluate(state, context) {
       crowding = shortfall * w.escapeSpace * (canFollowTail ? 0.35 : 1);
     }
     return w.territory * feature.territory + w.length * Math.min(body.length, 25) +
-      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding;
+      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding +
+      (feature.catchupFood ?? 0);
   });
   const opponent = values.length > 1 ? Math.max(...values.slice(1)) : 0;
   // Reward positions that leave an opponent with fewer exits.
