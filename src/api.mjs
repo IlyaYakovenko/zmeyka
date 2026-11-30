@@ -18,13 +18,18 @@ export function move(request, options = {}) {
 
 export const candidates = [
   'baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768',
-  'escape384', 'escape-press384', 'hillclimb', 'terminal-check', 'terminal-extended'
+  'escape384', 'escape-press384', 'hillclimb', 'terminal-check', 'terminal-extended', 'time-race', 'time-routes'
 ];
 
 const hillclimbDuel = {
   w: { ...profiles.piton.weights, escapeSpace: 3, pressure: 3, lengthAdvantage: 3 },
   safeRoot: true,
   riskNodes: 384
+};
+
+const timeDuelWeights = {
+  'time-race': { ...hillclimbDuel.w, arrivalBlend: 0.6 },
+  'time-routes': { ...hillclimbDuel.w, arrivalBlend: 0.5, safeRoutes: true }
 };
 
 export function profileMetadata(id, candidate = 'baseline') {
@@ -38,6 +43,9 @@ export function profileMetadata(id, candidate = 'baseline') {
   if (id === 'piton' && candidate === 'hillclimb') {
     return { ...metadata, version: '1.2.0-hillclimb' };
   }
+  if (id === 'piton' && Object.hasOwn(timeDuelWeights, candidate)) {
+    return { ...metadata, version: `1.3.0-${candidate}` };
+  }
   const version = id === 'piton' ? '1.1.4' : profile.version ?? `${metadata.version}-${id}`;
   return { ...metadata, color: profile.color ?? metadata.color,
     version: id === 'piton' && candidate !== 'baseline' ? `${version}-${candidate}` : version };
@@ -48,11 +56,14 @@ export function profileMove(payload, id, candidate = 'baseline', clock, duelTuni
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
   const terminal = candidate === 'terminal-check' || candidate === 'terminal-extended';
-  const terminalCheck = terminal && payload.board.width === 11 &&
+  const standardArena = payload.board.width === 11 &&
     payload.board.height === 11 && (!payload.game.map || payload.game.map === 'standard');
-  const tuning = duelTuning ?? (candidate === 'hillclimb' || terminal ? hillclimbDuel : undefined);
+  const terminalCheck = terminal && standardArena;
+  const timeWeights = Object.hasOwn(timeDuelWeights, candidate) ? timeDuelWeights[candidate] : null;
+  const tuning = duelTuning ?? (candidate === 'hillclimb' || terminal || timeWeights ? hillclimbDuel : undefined);
   if (duel && id === 'piton' && tuning) {
-    return move(payload, { ...search, ...tuning, clock, avoidOpeningDraw: true, terminalCheck,
+    const w = !duelTuning && standardArena && timeWeights ? timeWeights : tuning.w;
+    return move(payload, { ...search, ...tuning, w, clock, avoidOpeningDraw: true, terminalCheck,
       terminalMilliseconds: candidate === 'terminal-extended' && terminalCheck ? 50 : 0 });
   }
   const active = duel && id === 'piton' ? candidate : 'baseline';

@@ -1,7 +1,7 @@
 name: Independent duel opponents
 on:
   push:
-    branches: [piton-independent-benchmark]
+    branches: [piton-time-territory]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,4 +43,5 @@ jobs:
               exit 1
             fi
           done
-          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20100 4 terminal-check
+          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20200 6 time-race
+          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20200 6 time-routes
