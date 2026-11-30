@@ -17,7 +17,15 @@ if (!Number.isInteger(firstSeed) || firstSeed < 0 || !Number.isInteger(pairCount
   throw new Error('Provide a non-negative starting seed and a positive pair count');
 }
 const variants = ['hillclimb', challenger];
-const roster = [...Object.keys(profiles), 'deep-growth', 'deep-pressure'];
+const external = Object.entries(JSON.parse(process.env.PITON_DUEL_RIVALS ?? '{}'));
+for (const [, endpoint] of external) {
+  const url = new URL(endpoint);
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.username || url.password) {
+    throw new Error('External rivals must use a loopback HTTP URL');
+  }
+}
+const roster = external.length ? external.map(([name]) => name)
+  : [...Object.keys(profiles), 'deep-growth', 'deep-pressure'];
 const stages = [[firstSeed, pairCount]];
 const deep = { safeRoot: true, maxNodes: 512, maxDepth: 8, riskNodes: 768, milliseconds: 24 };
 const deepWeights = { ...profiles.piton.weights, escapeSpace: 3, pressure: 3, lengthAdvantage: 3 };
@@ -30,9 +38,10 @@ async function play(rival) {
   const dir = await mkdtemp(join(tmpdir(), 'piton-terminal-check-'));
   const log = join(dir, 'game.log');
   const tuning = rivals[rival];
+  const endpoint = external.find(([name]) => name === rival)?.[1];
   const controllers = variants.map(candidate => createBotServer({ candidate }));
-  const opponent = createBotServer({ candidate: 'hillclimb', duelTuning: tuning });
-  const servers = [...controllers, opponent];
+  const opponent = endpoint ? null : createBotServer({ candidate: 'hillclimb', duelTuning: tuning });
+  const servers = opponent ? [...controllers, opponent] : controllers;
   const boards = new Map();
   let opening;
   for (const server of controllers) {
@@ -68,7 +77,7 @@ async function play(rival) {
         for (const side of [0, 1]) {
           for (const index of (seed % 2 === side ? [0, 1] : [1, 0])) {
             const snakes = [['--name', 'candidate', '--url', url(controllers[index], 'piton')],
-              ['--name', 'opponent', '--url', url(opponent, tuning ? 'piton' : rival)]];
+              ['--name', 'opponent', '--url', endpoint ?? url(opponent, tuning ? 'piton' : rival)]];
             const args = ['play', '--width', '11', '--height', '11', '--gametype', 'standard', '--map', 'standard',
               '--timeout', '500', '--seed', String(seed)];
             let accepted = false;
@@ -132,10 +141,10 @@ if (!isMainThread) {
     const perArm = seeds * 2 * roster.length;
     const control = points(0), candidate = points(1);
     return { first, seeds, perArm, control, candidate, gain: (candidate - control) / perArm,
-      headToHead: runs.find(run => run.rival === 'piton').results[stage][1] };
+      headToHead: runs.find(run => run.rival === 'piton')?.results[stage][1] ?? null };
   });
   const result = summaries.at(-1);
-  console.log(JSON.stringify({ variants, roster, summaries, passes: result.gain >= 0.05 &&
-    result.headToHead.wins > result.headToHead.losses }));
+  console.log(JSON.stringify({ variants, roster, summaries, passes: Boolean(result.headToHead &&
+    result.gain >= 0.05 && result.headToHead.wins > result.headToHead.losses) }));
 }
 
