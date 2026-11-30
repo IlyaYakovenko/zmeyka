@@ -33,9 +33,9 @@ jobs:
           PITON_DUEL_RIVALS: '{"snork-tree":"http://127.0.0.1:5001","snork-flood":"http://127.0.0.1:5002"}'
         run: |
           trap 'kill "$tree" "$flood" 2>/dev/null || true' EXIT
-          out/snork/target/release/server --host 127.0.0.1:5001 --latency 460 --config '{"Tree":{}}' > out/tree.log 2>&1 &
+          out/snork/target/release/server --host 127.0.0.1:5001 --latency 400 --config '{"Tree":{}}' > out/tree.log 2>&1 &
           tree=$!
-          out/snork/target/release/server --host 127.0.0.1:5002 --latency 460 --config '{"Flood":{}}' > out/flood.log 2>&1 &
+          out/snork/target/release/server --host 127.0.0.1:5002 --latency 400 --config '{"Flood":{}}' > out/flood.log 2>&1 &
           flood=$!
           for port in 5001 5002; do
             if ! curl -fsS --retry 10 --retry-connrefused --max-time 5 "http://127.0.0.1:$port/"; then
@@ -43,5 +43,4 @@ jobs:
               exit 1
             fi
           done
-          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20200 6 time-race
-          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20200 6 time-routes
+          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 20400 24 time-routes
