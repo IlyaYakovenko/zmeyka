@@ -155,17 +155,25 @@ function projectedTerritory(state, context, features) {
       territory = Math.min(territory, area);
       if (food.length && snake.health > 20) {
         let nearest = 20;
+        let foodControl = 0;
+        const controlWeight = w.foodControl
+          ? w.foodControl * Math.max(0, Math.min(1, (24 - snake.body.length) / 12))
+          : 0;
+        const controlLimit = controlWeight ? 12 : 0;
         for (const cell of food) {
           const step = routes[cell];
-          if (step < 0 || step >= nearest) continue;
+          if (step < 0 || step >= Math.max(nearest, controlLimit)) continue;
           let exits = 0;
           for (let dir = 0; dir < 4; dir++) {
             const next = field.neighbors[cell * 4 + dir];
             if (canArrive(release, rival, next, step + 1, winsTie)) exits++;
           }
-          if (exits >= 2) nearest = step;
+          if (exits < 2) continue;
+          nearest = Math.min(nearest, step);
+          if (step < controlLimit) foodControl += (controlLimit - step) / controlLimit;
         }
         feature.foodDistance += w.arrivalBlend * (nearest - feature.foodDistance);
+        feature.foodControl = controlWeight * foodControl;
       }
     }
     feature.territory += w.arrivalBlend * (territory - feature.territory);
@@ -243,7 +251,8 @@ function evaluate(state, context) {
       crowding = shortfall * w.escapeSpace * (canFollowTail ? 0.35 : 1);
     }
     return w.territory * feature.territory + w.length * Math.min(body.length, 25) +
-      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding;
+      mobility + health * 0.12 - w.food * urgency * feature.foodDistance - crowding +
+      (feature.foodControl ?? 0);
   });
   const opponent = values.length > 1 ? Math.max(...values.slice(1)) : 0;
   // Reward positions that leave an opponent with fewer exits.
