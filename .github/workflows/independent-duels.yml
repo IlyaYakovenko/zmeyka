@@ -44,4 +44,4 @@ jobs:
               exit 1
             fi
           done
-          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 22500 16 food-rescue
+          node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 22700 24 food-rescue

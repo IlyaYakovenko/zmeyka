@@ -22,4 +22,4 @@ jobs:
       - run: go install github.com/BattlesnakeOfficial/rules/cli/battlesnake@v1.2.3
       - env:
           PITON_DUEL_CONTROL: time-routes
-        run: node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 22600 16 food-rescue
+        run: node scripts/paired-duels.mjs "$(go env GOPATH)/bin/battlesnake" 22800 24 food-rescue
