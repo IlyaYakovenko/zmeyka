@@ -16,7 +16,7 @@ export function move(request, options = {}) {
 
 export const candidates = [
   'baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768',
-  'escape384', 'escape-press384', 'hillclimb', 'time-routes'
+  'escape384', 'escape-press384', 'hillclimb', 'time-routes', 'food-rescue'
 ];
 
 const hillclimbDuel = {
@@ -32,6 +32,9 @@ export function profileMetadata(id, candidate = 'baseline') {
   if (id === 'piton' && candidate === 'time-routes') {
     return { ...metadata, version: '1.3.0-time-routes' };
   }
+  if (id === 'piton' && candidate === 'food-rescue') {
+    return { ...metadata, version: '1.3.1-food-rescue' };
+  }
   if (id === 'piton' && candidate === 'hillclimb') {
     return { ...metadata, version: '1.2.0-hillclimb' };
   }
@@ -44,13 +47,15 @@ export function profileMove(payload, id, candidate = 'baseline', clock, duelTuni
   const duel = (id === 'piton' || id === 'hunt') && payload.board.snakes.length === 2 &&
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
-  const timeRoutes = candidate === 'time-routes';
+  const foodRescue = candidate === 'food-rescue';
+  const timeRoutes = candidate === 'time-routes' || foodRescue;
   const standardArena = payload.board.width === 11 && payload.board.height === 11 &&
     (!payload.game.map || payload.game.map === 'standard');
   const tuning = duelTuning ?? (candidate === 'hillclimb' || timeRoutes ? hillclimbDuel : undefined);
   if (duel && id === 'piton' && tuning) {
     const w = !duelTuning && timeRoutes && standardArena ? timeRoutesWeights : tuning.w;
-    return move(payload, { ...search, ...tuning, w, clock, avoidOpeningDraw: true });
+    return move(payload, { ...search, ...tuning, w, clock, avoidOpeningDraw: true,
+      foodRescue: foodRescue && standardArena && !duelTuning });
   }
   const active = duel && id === 'piton' ? candidate : 'baseline';
   const escape = active.startsWith('escape');

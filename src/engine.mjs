@@ -338,9 +338,24 @@ function search(state, depth, context, previousMove, minimum = -Infinity, rootMo
   return best;
 }
 
+function canSecureMeal(state, options, move, depth, length, context, limit) {
+  const hasEaten = state.snakes[0].body.length > length;
+  return replies(state, options, move).every(joint => {
+    if (context.nodes >= limit || context.clock() >= context.deadline) return false;
+    context.nodes++;
+    const next = advance(state, joint);
+    if (next.snakes[0]?.id !== context.id) return false;
+    if (next.snakes.length === 1 || hasEaten) return true;
+    if (depth <= 1 && next.snakes[0].body.length === length) return false;
+    const exits = legalMoves(next);
+    return exits[0].some(dir => canSecureMeal(next, exits, dir, depth - 1, length, context, limit));
+  });
+}
+
 export function chooseMove(state, {
   milliseconds = 18, maxNodes = 1600, maxDepth = 5, clock = () => performance.now(),
-  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0, onSearch
+  w = weights, policy = 'search', prune = false, avoidOpeningDraw = false, safeRoot = false, riskNodes = 0,
+  foodRescue = false, onSearch
 } = {}) {
   const start = clock();
   const { field, snakes, food } = state;
@@ -416,13 +431,29 @@ export function chooseMove(state, {
     }
   }
   let completed = 0;
+  let forcedWin = false;
   if (policy === 'search') {
     for (let depth = 1; depth <= maxDepth; depth++) {
       const result = search(state, depth, context, best, -Infinity, candidates);
       if (!result) break;
       best = result.move;
       completed = depth;
-      if (result.score >= win) break;
+      if (result.score >= win) {
+        forcedWin = true;
+        break;
+      }
+    }
+  }
+  if (foodRescue && !forcedWin && candidates.length > 1 && food.length && snakes[0].health <= 35) {
+    const length = snakes[0].body.length;
+    const limit = context.nodes + 240;
+    const preferred = [best, ...candidates.filter(dir => dir !== best)];
+    for (let depth = 1; depth <= 3 && context.nodes < limit && clock() < context.deadline; depth++) {
+      const meal = preferred.find(dir => canSecureMeal(state, options, dir, depth, length, context, limit));
+      if (meal !== undefined) {
+        best = meal;
+        break;
+      }
     }
   }
   onSearch?.({ nodes: context.nodes, depth: completed, milliseconds: clock() - start });
