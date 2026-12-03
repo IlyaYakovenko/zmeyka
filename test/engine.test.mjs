@@ -226,3 +226,36 @@ test('safe candidate retains its only guaranteed exit on an exhausted budget', (
   Object.assign(payload.board, { width: 11, height: 11 });
   assert.equal(chooseMove(readState(payload), { milliseconds: 0, safeRoot: true }), 'left');
 });
+
+test('hosted PITON 1.4.0 takes the escape from the longer snake', async t => {
+  const a = snake('a', [[3, 9], [3, 8], [3, 7], [4, 7], [5, 7], [6, 7], [7, 7]], 99);
+  const b = snake('b', [
+    [4, 6], [3, 6], [3, 5], [3, 4], [3, 3], [3, 2], [3, 1], [2, 1], [1, 1], [0, 1], [0, 2], [1, 2], [2, 2]
+  ], 97);
+  const payload = request([a, b], { map: 'standard', food: [[9, 7]] });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  const server = createBotServer({ candidate: 'strategy', fixed: true }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const url = 'http://127.0.0.1:' + server.address().port + '/piton';
+  assert.equal((await (await fetch(url)).json()).version, '1.4.0');
+  const response = await fetch(url + '/move', { method: 'POST', body: JSON.stringify(payload) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { move: 'left' });
+});
+
+test('hosted PITON Royale strategy can eat in an otherwise lethal hazard', () => {
+  const a = snake('a', [[0, 0], [1, 0], [1, 0]], 15);
+  const b = snake('b', [[9, 9], [9, 9], [9, 9]]);
+  const payload = request([a, b], { name: 'royale', hazards: [[0, 1]], food: [[0, 1]] });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  assert.deepEqual(profileMove(payload, 'piton', 'strategy'), { move: 'up' });
+});
+
+test('hosted PITON Constrictor fallback leaves room to continue growing', () => {
+  const a = snake('a', [[2, 0], [1, 0], [0, 0]]);
+  const b = snake('b', [[2, 2], [1, 2], [0, 2]]);
+  const payload = request([a, b], { name: 'constrictor', timeout: 0 });
+  Object.assign(payload.board, { width: 11, height: 11 });
+  assert.deepEqual(profileMove(payload, 'piton', 'strategy'), { move: 'right' });
+});

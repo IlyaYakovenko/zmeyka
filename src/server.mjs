@@ -70,6 +70,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT ?? 8080);
   const profile = process.env.SEARCH_PROFILE ?? 'hosted';
   const log = event => data => console.log(JSON.stringify({ event, ...data }));
-  createBotServer({ profile, candidate: process.env.DUEL_CANDIDATE, onMove: log('move'), onEnd: log('end') })
+  const configuredCandidate = process.env.DUEL_CANDIDATE;
+  const candidate = configuredCandidate === 'time-routes' ? 'strategy' : configuredCandidate ?? 'strategy';
+  createBotServer({ profile, candidate, onMove: log('move'), onEnd: log('end') })
     .listen(port, '0.0.0.0', () => console.log(`Battlesnake listening on ${port} (${profile})`));
 }

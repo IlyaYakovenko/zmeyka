@@ -1,5 +1,6 @@
 import { profiles, hostedSearch, duelSearchFor } from './profiles.mjs';
 import { chooseMove, readState } from './engine.mjs';
+import { strategyMove } from './strategy.mjs';
 
 export const metadata = {
   apiversion: '1', color: '#147d68', head: 'default', tail: 'default', version: '1.0.0'
@@ -16,7 +17,7 @@ export function move(request, options = {}) {
 
 export const candidates = [
   'baseline', 'safe', 'risk384', 'risk768', 'safe-risk384', 'safe-risk768',
-  'escape384', 'escape-press384', 'hillclimb', 'time-routes'
+  'escape384', 'escape-press384', 'hillclimb', 'time-routes', 'strategy'
 ];
 
 const hillclimbDuel = {
@@ -29,6 +30,7 @@ const timeRoutesWeights = { ...hillclimbDuel.w, arrivalBlend: 0.5, safeRoutes: t
 
 export function profileMetadata(id, candidate = 'baseline') {
   const profile = profiles[id];
+  if (id === 'piton' && candidate === 'strategy') return { ...metadata, version: '1.4.0' };
   if (id === 'piton' && candidate === 'time-routes') {
     return { ...metadata, version: '1.3.0-time-routes' };
   }
@@ -41,6 +43,11 @@ export function profileMetadata(id, candidate = 'baseline') {
 }
 
 export function profileMove(payload, id, candidate = 'baseline', clock, duelTuning) {
+  if (id === 'piton' && candidate === 'strategy' && !duelTuning &&
+      ![payload.game.ruleset?.name, payload.game.map].some(value => value?.toLowerCase().includes('wrapped'))) {
+    const timeout = Math.max(0, (payload.game.timeout ?? 500) - 100);
+    return { move: strategyMove(payload, { clock, timeout }) };
+  }
   const duel = (id === 'piton' || id === 'hunt') && payload.board.snakes.length === 2 &&
     payload.game.ruleset?.name === 'standard' && !payload.board.hazards?.length;
   const search = duel ? duelSearchFor(payload.board, payload.you, id) : hostedSearch;
